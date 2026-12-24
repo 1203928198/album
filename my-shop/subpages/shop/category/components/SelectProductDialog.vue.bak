@@ -1,0 +1,158 @@
+<template>
+	<u-popup v-model="show" mode="bottom" @close="onClose" clearable>
+		<view style="font-size: 36rpx; text-align: center; padding: 20rpx 0">请选择商品</view>
+		<view style="height: 800rpx; overflow: auto">
+			<template v-if="dataList.length">
+				<view class="list">
+					<view class="item" v-for="(item, index) in dataList" :key="index" @click="onClick(item)">
+						<!-- <image :src="item.imageList[0]" style="width: 80rpx; height: 80rpx"></image> -->
+						<image  style="width: 80rpx; height: 80rpx"
+							:src="parseSpecList(item.imageList)[0]?`${uploadsrc}${parseSpecList(item.imageList)[0].replace(/\/uploads\//g, '')}`:''"
+							mode="aspectFill"></image>
+						<view style="font-size: 30rpx; flex: 1">{{ item.name }}</view>
+						<u-checkbox :value="isChecked(item)" :disabled="isDisabled(item)"></u-checkbox>
+					</view>
+				</view>
+			</template>
+			<template v-else>
+				<view class="empty-container">
+					<view class="empty-content">
+						<view class="empty-icon">
+							📄
+						</view>
+						<view class="empty-text">
+							暂无数据
+						</view>
+					</view>
+				</view>
+			</template>
+		</view>
+		<view class="footer">
+			<u-button class="button" shape="circle" @click="cancel">取消</u-button>
+			<u-button class="button" shape="circle" type="primary" @click="confirm">确定</u-button>
+		</view>
+		<view class="safe-area-inset-bottom"></view>
+	</u-popup>
+</template>
+
+<script>
+	import {
+		parseSpec
+	} from '@/utils/validate.js'
+	import {
+		uploadUrl
+	} from '@/utils/BaseUrl';
+	export default {
+		data() {
+			return {
+				show: false,
+				uploadsrc: uploadUrl,
+				dataList: [
+					// {
+					//   id: 1,
+					//   name: "速干运动健身短袖圆领T恤",
+					//   image:
+					//     "https://static1.adidas.com.cn/t395/MTc0MTc2NTIzNTM2ODUwYTdiY2Q3LWFhYzgtNDdlYy1hMGE2.jpg",
+					// },
+					// {
+					//   id: 2,
+					//   name: "防晒UPF50+凉感拒水防泼运动休闲连帽皮肤衣外套",
+					//   image:
+					//     "https://static1.adidas.com.cn/t395/MTc0NDk1NjQ2OTU0NzI2OTYyMDkzLWIzZDEtNGFiNC1hOTg5.jpg",
+					// },
+				],
+				resolve: null,
+				disabledIds: [],
+				// 已选项目：刷新后清空
+				checkedList: [],
+			};
+		},
+		computed: {
+			checkedIds() {
+				return this.checkedList.map((item) => item.id);
+			},
+		},
+		methods: {
+			parseSpecList(specList) {
+				return parseSpec(specList)
+			},
+			//获取数组
+			async getDataList(id) {
+				const data = await this.$get('/product/user/' + id, {}, {
+					showLoading: false,
+				});
+				console.log('data.data', data.data);
+				if (data.success) {
+					this.dataList = data.data.products
+				}
+
+			},
+			open(disabledIds) {
+				return new Promise((resolve) => {
+					this.resolve = resolve;
+					this.show = true;
+					this.disabledIds = disabledIds;
+				});
+			},
+			confirm() {
+				const res = this.checkedList;
+				this.resolve(res);
+				this.show = false;
+			},
+			cancel() {
+				this.show = false;
+			},
+			onClose() {
+				this.disabledIds = [];
+				this.checkedList = [];
+			},
+			onClick(item) {
+				if (this.isDisabled(item)) {
+					return;
+				}
+				const findIndex = this.checkedList.findIndex(
+					(item2) => item2.id == item.id
+				);
+				if (findIndex != -1) {
+					this.checkedList.splice(findIndex, 1);
+				} else {
+					this.checkedList.push(item);
+				}
+			},
+			isDisabled(item) {
+				return this.disabledIds.includes(item.id);
+			},
+			isChecked(item) {
+				return this.checkedIds.includes(item.id);
+			},
+		},
+	};
+</script>
+
+<style scoped lang="scss">
+	@import "@/style/empty.scss";
+	.list {
+		padding: 0 30rpx;
+
+		.item {
+			display: flex;
+			align-items: center;
+			gap: 20rpx;
+			padding: 20rpx 0;
+
+			&:not(:first-child) {
+				border-top: 1rpx solid #f0f0f0;
+			}
+		}
+	}
+
+	.footer {
+		display: flex;
+		padding: 20rpx 30rpx;
+		gap: 20rpx;
+
+		.button {
+			flex: 1;
+		}
+	}
+</style>

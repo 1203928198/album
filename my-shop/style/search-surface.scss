@@ -1,0 +1,63 @@
+/**
+ * 搜索界面共用的「动态界面」表面（页面底色 / 卡片间隙 / 分隔线同源）。
+ *
+ * 需求：
+ *   1) 搜索界面复用动态界面样式（跟随当前生效的「动态风格」）；
+ *   2) 修「缝隙颜色」：结果列表卡片之间的间隙、页面底色统一为同一个「风格背景色」变量，
+ *      不留白色缝 / 蓝色杂色缝；相邻 view 的 margin/padding/背景不再叠加出双色缝。
+ *
+ * 做法：
+ *   - 页面根节点加 search-surface + search-surface--dynamic|--classic（由
+ *     utils/searchSurfaceStyle.js 的 getSearchSurfaceClass() 给出）；
+ *   - 粘性工具条加 search-surface__bar：用与底色完全同色的「不透明」背景，
+ *     避免半透明叠色在滚动时压出第三种颜色；
+ *   - 结果列表容器加 search-surface__list：动态风格通栏（与首页动态一致），
+ *     经典风格保留左右内缩，两种风格下「间隙」都等于页面底色。
+ */
+
+/* 风格背景色：卡片间隙 = 页面底色 = 这里的值（单一来源） */
+$search-surface-dynamic-bg: #ffffff;
+$search-surface-classic-bg: #f6f7f9;
+$search-surface-dynamic-divider: #ffffff;
+$search-surface-classic-divider: #e9ebef;
+$search-surface-accent: #3779f4;
+
+/* 页面根底色 */
+.search-surface {
+	background-color: $search-surface-classic-bg;
+}
+
+.search-surface--dynamic {
+	background-color: $search-surface-dynamic-bg;
+}
+
+.search-surface--classic {
+	background-color: $search-surface-classic-bg;
+}
+
+/* 粘性工具条 / 排序条 / 搜索框行：同底色不透明，滚动时不出现叠加色缝 */
+.search-surface__bar {
+	background-color: $search-surface-classic-bg;
+}
+
+.search-surface--dynamic .search-surface__bar {
+	background-color: $search-surface-dynamic-bg;
+}
+
+/* 结果列表容器：动态风格通栏（与首页动态界面一致），经典风格保留内缩。
+   只改左右内边距：避免 shorthand 覆盖列表自己的 padding-bottom（底部安全区留白）。 */
+.search-surface__list {
+	padding-left: 20rpx;
+	padding-right: 20rpx;
+	background-color: transparent;
+}
+
+.search-surface--dynamic .search-surface__list {
+	padding-left: 0;
+	padding-right: 0;
+}
+
+/* 搜索界面通用强调色（跟随同一套风格色） */
+.search-surface-accent-text {
+	color: $search-surface-accent;
+}

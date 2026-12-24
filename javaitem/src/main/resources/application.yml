@@ -1,0 +1,417 @@
+server:
+  port: 9999
+  servlet:
+    context-path: /api
+
+spring:
+  config:
+    # 本地敏感配置（数据库/ES 等真实凭据）从项目根目录 .env 加载（已被 gitignore 忽略）
+    import: optional:file:./.env[.properties]
+  servlet:
+    multipart:
+      # 启用延迟清理，避免文件被占用时删除失败
+      enabled: true
+      resolve-lazily: true
+      # 设置文件大小阈值，小于这个值的文件会存在内存中
+      file-size-threshold: 0
+      # 最大文件大小
+      max-file-size: 500MB
+      # 最大请求大小
+      max-request-size: 1000MB
+  application:
+    name: ht-backend
+  profiles:
+    active: dev
+  main:
+    allow-circular-references: true
+
+  # 静态资源配置
+  web:
+    resources:
+      static-locations: classpath:/static/,file:./uploads/
+      add-mappings: true
+
+  # Jackson配置
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+    default-property-inclusion: non_null
+
+# MyBatis-Plus配置
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    cache-enabled: false
+    call-setters-on-nulls: true
+    jdbc-type-for-null: 'null'
+    # 全链路 SQL 超时兜底（秒）：防慢查询拖垮连接池/打满数据库（3.3）
+    default-statement-timeout: 30
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+      # ✅ 全局字段策略：NOT_NULL表示null不插入，但空字符串会插入
+      insert-strategy: not_null
+      update-strategy: not_null
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.example.ht.entity
+
+feature:
+  idempotent:
+    enabled: false
+  # 接口限流：仅对注册了拦截路径的接口生效（/payment/** /auth/** /shop-stat/**），
+  # 保护 ES 预聚合读接口不被突发流量打爆。
+  ratelimit:
+    enabled: true
+  # Canal binlog 增量同步预留开关（需求6）：接入真实 Canal 后置 true 并注册监听器
+  canal:
+    enabled: true
+
+# 访问日志保留周期（3.2 热表瘦身）：超期明细每日错峰分批清理
+visit-log:
+  retention-days: ${VISIT_LOG_RETENTION_DAYS:180}
+  cleanup-batch-size: ${VISIT_LOG_CLEANUP_BATCH_SIZE:500}
+
+image-search:
+  base-url: ${IMAGE_SEARCH_BASE_URL:http://2.100xc.top}
+  search-products-path: ${IMAGE_SEARCH_PRODUCTS_PATH:/search/products}
+  search-embeddings-path: ${IMAGE_SEARCH_EMBEDDINGS_PATH:/search/embeddings}
+  top-k-images: 200
+  top-k-products-max: 500
+  # Java -> Python API 使用独立连接池，避免每次 HTTPS 搜图重复握手。
+  http-connect-timeout-ms: ${IMAGE_SEARCH_HTTP_CONNECT_TIMEOUT_MS:1500}
+  http-read-timeout-ms: ${IMAGE_SEARCH_HTTP_READ_TIMEOUT_MS:6000}
+  http-write-timeout-ms: ${IMAGE_SEARCH_HTTP_WRITE_TIMEOUT_MS:6000}
+  # 总超时默认 8s（2026-09-23 需求8：与前端遮罩上限 8s + 超时后立即重试一次对齐）。
+  # 注意真正的优先级是 DB image_search_service_config.timeout_ms > 本项：DB 配了正值时本项不生效
+  # （见 ImageSearchRestTemplateProvider）。改管理端 timeout_ms 才是运行期调这个值的正确入口。
+  http-call-timeout-ms: ${IMAGE_SEARCH_HTTP_CALL_TIMEOUT_MS:8000}
+  http-connection-pool-size: ${IMAGE_SEARCH_HTTP_CONNECTION_POOL_SIZE:16}
+  http-keep-alive-seconds: ${IMAGE_SEARCH_HTTP_KEEP_ALIVE_SECONDS:90}
+  http-max-requests: ${IMAGE_SEARCH_HTTP_MAX_REQUESTS:64}
+  http-max-requests-per-host: ${IMAGE_SEARCH_HTTP_MAX_REQUESTS_PER_HOST:16}
+  canonical-enabled: ${IMAGE_SEARCH_CANONICAL_ENABLED:false}
+  # 默认打开（甲方 2026-09-20 批准）：新商品/新文档变更时发布 image_search_sync_task，
+  # 这是"新商品入向量"的 normal online path。需要停时设 IMAGE_SEARCH_SYNC_TASK_PUBLISH_ENABLED=false。
+  sync-task-publish-enabled: ${IMAGE_SEARCH_SYNC_TASK_PUBLISH_ENABLED:true}
+  # 同步任务表名后缀（只作用于 image_search_sync_task 这一张表）。
+  # 为什么需要：该表是 Java 出站、Python worker 消费的持久化队列，两端必须读写同一张表；
+  # worker 按 IMAGE_SEARCH_TABLE_SUFFIX 给它加后缀（测试环境 _test → image_search_sync_task_test），
+  # Java 若不加就会把任务写进没人消费的无后缀表。
+  # 默认空 = 不加后缀，生产行为与改动前完全一致；测试环境两边同时设 IMAGE_SEARCH_TABLE_SUFFIX=_test。
+  table-suffix: ${IMAGE_SEARCH_TABLE_SUFFIX:}
+  product-rebuild-task-enabled: ${IMAGE_SEARCH_PRODUCT_REBUILD_TASK_ENABLED:false}
+  product-rebuild-worker-enabled: ${IMAGE_SEARCH_PRODUCT_REBUILD_WORKER_ENABLED:false}
+  product-rebuild-batch-size: ${IMAGE_SEARCH_PRODUCT_REBUILD_BATCH_SIZE:50}
+  product-rebuild-max-retries: ${IMAGE_SEARCH_PRODUCT_REBUILD_MAX_RETRIES:8}
+  product-rebuild-lease-seconds: ${IMAGE_SEARCH_PRODUCT_REBUILD_LEASE_SECONDS:300}
+  product-rebuild-poll-delay-ms: ${IMAGE_SEARCH_PRODUCT_REBUILD_POLL_DELAY_MS:5000}
+  management-token: ${IMAGE_SEARCH_MANAGEMENT_TOKEN:}
+  association-batch-size: 300
+  association-embedding-batch-size: ${IMAGE_SEARCH_ASSOCIATION_EMBEDDING_BATCH_SIZE:100}
+  association-owner-batch-size: ${IMAGE_SEARCH_ASSOCIATION_OWNER_BATCH_SIZE:500}
+  association-query-row-limit: ${IMAGE_SEARCH_ASSOCIATION_QUERY_ROW_LIMIT:2000}
+  association-request-row-limit: ${IMAGE_SEARCH_ASSOCIATION_REQUEST_ROW_LIMIT:10000}
+  association-target-product-max: ${IMAGE_SEARCH_ASSOCIATION_TARGET_PRODUCT_MAX:500}
+  association-table: ${IMAGE_SEARCH_ASSOCIATION_TABLE:image_search_image_fact}
+  search-candidate-max: ${IMAGE_SEARCH_CANDIDATE_MAX:500}
+  association-store: ${IMAGE_SEARCH_ASSOCIATION_STORE:mysql}
+  product-store: ${IMAGE_SEARCH_PRODUCT_STORE:mysql}
+  elasticsearch-projection-enabled: ${IMAGE_SEARCH_ES_PROJECTION_ENABLED:false}
+  elasticsearch-worker-enabled: ${IMAGE_SEARCH_ES_WORKER_ENABLED:false}
+  elasticsearch-fallback-enabled: ${IMAGE_SEARCH_ES_FALLBACK_ENABLED:true}
+  # ES 连接地址 / 账号 / 密码已迁至数据库 system_config 分组 17（与商品分类链路共用同一份），
+  # 由 EsCollectEnvironmentPostProcessor 启动时注入 image-search.elasticsearch-*。
+  elasticsearch-ca-certificate-path: ${IMAGE_SEARCH_ES_CA_CERTIFICATE_PATH:}
+  elasticsearch-association-alias: ${IMAGE_SEARCH_ES_ASSOCIATION_ALIAS:booss-image-associations-test}
+  elasticsearch-product-alias: ${IMAGE_SEARCH_ES_PRODUCT_ALIAS:products}
+  elasticsearch-product-count-cache-seconds: ${IMAGE_SEARCH_ES_PRODUCT_COUNT_CACHE_SECONDS:60}
+  elasticsearch-task-table: ${IMAGE_SEARCH_ES_TASK_TABLE:image_search_es_projection_task}
+  elasticsearch-connect-timeout-ms: ${IMAGE_SEARCH_ES_CONNECT_TIMEOUT_MS:500}
+  elasticsearch-read-timeout-ms: ${IMAGE_SEARCH_ES_READ_TIMEOUT_MS:1500}
+  elasticsearch-connection-pool-size: ${IMAGE_SEARCH_ES_CONNECTION_POOL_SIZE:16}
+  elasticsearch-keep-alive-seconds: ${IMAGE_SEARCH_ES_KEEP_ALIVE_SECONDS:60}
+  elasticsearch-max-requests: ${IMAGE_SEARCH_ES_MAX_REQUESTS:64}
+  elasticsearch-max-requests-per-host: ${IMAGE_SEARCH_ES_MAX_REQUESTS_PER_HOST:16}
+  elasticsearch-shadow-sample-percent: ${IMAGE_SEARCH_ES_SHADOW_SAMPLE_PERCENT:0}
+  elasticsearch-task-batch-size: ${IMAGE_SEARCH_ES_TASK_BATCH_SIZE:200}
+  elasticsearch-task-max-retries: ${IMAGE_SEARCH_ES_TASK_MAX_RETRIES:8}
+  elasticsearch-task-lease-seconds: ${IMAGE_SEARCH_ES_TASK_LEASE_SECONDS:120}
+  elasticsearch-task-retention-days: ${IMAGE_SEARCH_ES_TASK_RETENTION_DAYS:14}
+  elasticsearch-task-poll-delay-ms: ${IMAGE_SEARCH_ES_TASK_POLL_DELAY_MS:5000}
+  elasticsearch-backfill-batch-size: ${IMAGE_SEARCH_ES_BACKFILL_BATCH_SIZE:1000}
+  elasticsearch-reconcile-enabled: ${IMAGE_SEARCH_ES_RECONCILE_ENABLED:false}
+  elasticsearch-reconcile-delay-ms: ${IMAGE_SEARCH_ES_RECONCILE_DELAY_MS:60000}
+  elasticsearch-reconcile-lookback-minutes: ${IMAGE_SEARCH_ES_RECONCILE_LOOKBACK_MINUTES:10}
+  elasticsearch-reconcile-batch-size: ${IMAGE_SEARCH_ES_RECONCILE_BATCH_SIZE:10000}
+
+  # shop_stat_view 由统计变更后的 Redis dirty set 全天增量刷新；全量同步仅作启动/每日兜底。
+  shop-stat-view-index: ${SHOP_STAT_VIEW_INDEX:shop_stat_view}
+  shop-stat-view-sync-enabled: ${SHOP_STAT_VIEW_SYNC_ENABLED:true}
+
+# 店铺统计的高成本任务默认不预热/全量重建；容量压测后可通过环境变量显式开启。
+shop-stat:
+  redis-prewarm-enabled: ${SHOP_STAT_REDIS_PREWARM_ENABLED:false}
+  redis-cache-ttl-hours: ${SHOP_STAT_REDIS_CACHE_TTL_HOURS:12}
+  daily-rebuild-enabled: ${SHOP_STAT_DAILY_REBUILD_ENABLED:false}
+  rebuild-all-lock-lease-minutes: ${SHOP_STAT_REBUILD_ALL_LOCK_LEASE_MINUTES:240}
+  es-sync-batch-size: ${SHOP_STAT_ES_SYNC_BATCH_SIZE:200}
+  es-sync-poll-delay-ms: ${SHOP_STAT_ES_SYNC_POLL_DELAY_MS:5000}
+  rebuild-poll-delay-ms: ${SHOP_STAT_REBUILD_POLL_DELAY_MS:5000}
+  rebuild-batch-size: ${SHOP_STAT_REBUILD_BATCH_SIZE:20}
+  reconcile:
+    concurrent-consumers: ${SHOP_STAT_RECONCILE_CONCURRENT_CONSUMERS:2}
+    max-concurrent-consumers: ${SHOP_STAT_RECONCILE_MAX_CONCURRENT_CONSUMERS:4}
+    prefetch: ${SHOP_STAT_RECONCILE_PREFETCH:8}
+
+# 全部动态流：ES 只负责检索，MySQL user_dynamic 仍是事实源。
+# 首次上线先调用 POST /admin/dynamic/sync-es-full，确认状态 SUCCESS 后再打开读开关。
+dynamic-feed:
+  es-sync-enabled: ${DYNAMIC_FEED_ES_SYNC_ENABLED:true}
+  es-read-enabled: ${DYNAMIC_FEED_ES_READ_ENABLED:false}
+  es-index: ${DYNAMIC_FEED_ES_INDEX:user_dynamic_v1}
+  sync-batch-size: ${DYNAMIC_FEED_ES_SYNC_BATCH_SIZE:500}
+  backfill-batch-size: ${DYNAMIC_FEED_ES_BACKFILL_BATCH_SIZE:1000}
+  max-page-size: ${DYNAMIC_FEED_ES_MAX_PAGE_SIZE:50}
+  index-shards: ${DYNAMIC_FEED_ES_INDEX_SHARDS:3}
+  index-replicas: ${DYNAMIC_FEED_ES_INDEX_REPLICAS:1}
+  poll-delay-ms: ${DYNAMIC_FEED_ES_POLL_DELAY_MS:5000}
+
+
+
+domain-deployer:
+  token: ${DOMAIN_DEPLOYER_TOKEN:}
+
+# 日志配置
+logging:
+  level:
+    com.example.ht: debug
+    org.springframework.security: debug
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{50} - %msg%n"
+  file:
+    name: ./logs/app.log
+  logback:
+    rollingpolicy:
+      max-history: 14
+      max-file-size: 50MB
+      total-size-cap: 2GB
+
+# 快递100（轨迹查询 / 上门取件）
+kuaidi100:
+  api-url: ${KUAIDI100_API_URL:https://poll.kuaidi100.com/poll/query.do}
+  order-api-url: ${KUAIDI100_ORDER_API_URL:https://poll.kuaidi100.com/order/borderapi.do}
+  customer: ${KUAIDI100_CUSTOMER:}
+  key: ${KUAIDI100_KEY:}
+  secret: ${KUAIDI100_SECRET:}
+  userid: ${KUAIDI100_USERID:}
+
+# JWT配置
+jwt:
+  secret: ${JWT_SECRET:ht-secret-key-2024}
+  expiration: 2592000000  # 30天（30 * 24 * 60 * 60 * 1000毫秒）
+  admin-expiration: 3153600000000  # 管理端登录时效永久（100年，100 * 365 * 24 * 60 * 60 * 1000毫秒）
+
+# 订单清关实名信息。身份证号以 AES-256-GCM 密文保存；请在部署环境设置 32 字节随机密钥的 Base64 值。
+order:
+  identity:
+    encryption-key: ${ORDER_IDENTITY_ENCRYPTION_KEY:}
+
+# 极光认证 + 推送（AppKey/MasterSecret 走环境变量或 .env，勿写入仓库）
+jiguang:
+  verification:
+    # 是否启用极光认证（默认关闭，获取凭证后设置为true）
+    enabled: ${JIGUANG_VERIFICATION_ENABLED:false}
+    # 从极光开发者平台获取
+    app-key: ${JIGUANG_APP_KEY:}
+    master-secret: ${JIGUANG_MASTER_SECRET:}
+    # API地址（一般不需要修改）
+    api-url: ${JIGUANG_API_URL:https://api.verification.jpush.cn}
+    # 连接超时时间（毫秒）
+    connect-timeout: 5000
+    # 读取超时时间（毫秒）
+    read-timeout: 10000
+  push:
+    enabled: ${JIGUANG_PUSH_ENABLED:false}
+    # 未单独配置时复用 verification 的 app-key / master-secret
+    app-key: ${JIGUANG_PUSH_APP_KEY:${JIGUANG_APP_KEY:}}
+    master-secret: ${JIGUANG_PUSH_MASTER_SECRET:${JIGUANG_MASTER_SECRET:}}
+    api-url: ${JIGUANG_PUSH_API_URL:https://api.jpush.cn/v3/push}
+    connect-timeout: 5000
+    read-timeout: 10000
+
+# 认证开关（默认关闭）
+
+# 阿里云COS配置
+cos:
+  # 你的SecretId
+  secret-id: ${COS_SECRET_ID:}
+  # 你的SecretKey
+  secret-key: ${COS_SECRET_KEY:}
+  # 地域
+  region: ${COS_REGION:ap-guangzhou}
+  # 存储桶名称（需要替换为你的实际存储桶名称）
+  bucket-name: ${COS_BUCKET_NAME:}
+  # 文件上传配置
+  upload:
+    # 最大文件大小（字节）
+    max-file-size: 524288000
+    # 允许的文件类型
+    allowed-types: jpg,jpeg,png,gif,bmp,webp,pdf,doc,docx,xls,xlsx,ppt,pptx,txt,md,json,xml,mp4,avi,mov,wmv,flv,mp3,wav,flac,aac,zip,rar,7z,tar,gz,pem,key,crt,cer
+    # 存储路径前缀
+    path-prefix: /uploads
+    # 是否按日期分类存储
+    date-based-storage: true
+    # 预签名URL有效期（秒）
+    presigned-url-expiration: 3600
+# 本地文件上传配置
+file:
+  upload:
+    # 文件存储根路径（相对于项目根目录）
+    path: ./uploads
+    # 文件访问URL前缀
+    url-prefix: /files
+    # 全局单文件安全上限（字节，角色最终限制由 file.permission 控制）
+    max-file-size: 524288000
+    max-size: 524288000
+    # 允许的文件类型（逗号分隔）
+    allowed-types: jpg,jpeg,png,gif,bmp,webp,pdf,doc,docx,xls,xlsx,ppt,pptx,txt,md,json,xml,mp4,avi,mov,wmv,flv,mp3,wav,flac,aac,zip,rar,7z,tar,gz,pem,key,crt,cer
+    # 是否按日期分类存储（默认true）
+    date-based-storage: true
+    # 是否保留原文件名（默认false，使用UUID）
+    keep-original-name: false
+
+  # 限流配置
+  rate-limit:
+    # 每分钟最大文件数
+    max-files-per-minute: 20
+    # 每分钟最大上传大小（字节，默认1000MB）
+    max-size-per-minute: 1073741824
+    # 每小时最大文件数
+    max-files-per-hour: 100
+    # 每小时最大上传大小（字节，默认5000MB）
+    max-size-per-hour: 5368709120
+
+  # 配额配置
+  quota:
+    # 普通用户配额限制（字节，默认1GB）
+    default-user-limit: 1073741824
+    # VIP用户配额限制（字节，默认5GB）
+    vip-user-limit: 5368709120
+    # 管理员用户配额限制（字节，默认10GB）
+    admin-user-limit: 10737418240
+
+  # 权限配置
+  permission:
+    # 普通用户最大单文件大小（字节，默认10MB）
+    max-file-size-normal: 10485760
+    # VIP用户最大单文件大小（字节，默认50MB）
+    max-file-size-vip: 52428800
+    # 管理员最大单文件大小（字节，默认100MB）
+    max-file-size-admin: 104857600
+
+# Web安全配置
+web:
+  security:
+    # 允许的域名（用于Referer校验）
+    allowed-domains: localhost,127.0.0.1,yourdomain.com
+    # 是否启用Referer校验
+    enable-referer-check: true
+    # 是否允许直接访问（空 Referer）
+    allow-direct-access: true
+    allow-semicolon: true
+
+# 开发联调登录开关（默认关闭）
+auth:
+  dev:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+  endpoint:
+    health:
+      show-details: when_authorized
+websocket:
+  session:
+    timeout: 70 # 会话超时时间（秒）
+  heartbeat:
+    interval: 30 # 心跳检测间隔（秒）
+  allowed-origins: '*' # 允许的源
+# 线程池配置
+task:
+  executor:
+    core-pool-size: 10
+    max-pool-size: 20
+    queue-capacity: 1000
+    keep-alive-seconds: 60
+    thread-name-prefix: Task-Executor-
+    allow-core-thread-timeout: true
+# 异步线程池配置
+async:
+  task:
+    executor:
+      core-pool-size: 5
+      max-pool-size: 10
+      queue-capacity: 100
+      thread-name-prefix: Async-Inbox-
+      keep-alive-seconds: 30
+      allow-core-thread-timeout: true
+
+# dicebear svg 图片素材服务
+dicebear:
+  base-url: ${DICEBEAR_BASE_URL:https://q.100xc.top/avatar}
+# 汇付回调安全：生产环境必须设置 HUIFU_CALLBACK_ALLOWED_IPS 为汇付官方回调出口 IP/CIDR。
+payment:
+  huifu:
+    callback:
+      allowed-ips: "${HUIFU_CALLBACK_ALLOWED_IPS:127.0.0.1,::1}"
+      trusted-proxy-ips: "${HUIFU_CALLBACK_TRUSTED_PROXY_IPS:}"
+      replay-ttl-seconds: ${HUIFU_CALLBACK_REPLAY_TTL_SECONDS:86400}
+# 商户进件回调安全（/callback/merchant/onboard/**，该路径为 permitAll，必须自行校验来源）
+# 默认值全部为“不校验”，保持历史行为不变；生产环境建议至少配置 allowed-ips。
+merchant:
+  onboard:
+    callback:
+      # 回调来源 IP 白名单（单个 IP 或 CIDR，逗号分隔）。默认空 = 不校验（兼容历史，会在日志 warn 提示）。
+      # 建议填入汇付异步通知的出口 IP/CIDR，例如 "203.0.113.5,203.0.113.0/24"
+      allowed-ips: "${MERCHANT_ONBOARD_CALLBACK_ALLOWED_IPS:}"
+      # 可信反向代理 IP/CIDR（逗号分隔）。只有直连来源命中该列表时，才采信 X-Forwarded-For / X-Real-IP；
+      # 默认空 = 不信任任何转发头（直接用 remoteAddr 判断，避免伪造 XFF 绕过白名单）
+      trusted-proxy-ips: "${MERCHANT_ONBOARD_CALLBACK_TRUSTED_PROXY_IPS:}"
+      # 回调共享密钥。配置后要求请求头 X-Onboard-Callback-Token 或表单参数 callback_token/callback_secret 与之相等，
+      # 否则直接拒绝。默认空 = 不校验（兼容历史）。仅在汇付侧能携带该值时才启用（例如经自建网关转发时注入）。
+      shared-secret: "${MERCHANT_ONBOARD_CALLBACK_SHARED_SECRET:}"
+      # 是否强制要求 RSA 验签：true 时回调必须携带 sign 且能用 mer.rsaPublicKey 验签通过，否则拒绝（推荐在确认签名字段口径后开启）；
+      # 默认 false = 兼容模式：回调带 sign 时尝试验签并记录日志，验签未通过时放行，避免打死真实回调。
+      require-sign: ${MERCHANT_ONBOARD_CALLBACK_REQUIRE_SIGN:false}
+
+# ===== 后台管理员可配置项 =====
+admin:
+  # 追加的超管账号名（逗号分隔，大小写不敏感）；默认名单 admin/root/administrator 恒定有效。
+  # 若某环境的后台账号不叫这三个名字（生产库当前唯一账号是 q63571037），必须在此追加，
+  # 否则维护子管理员权限的接口（PUT /administrator/permissions）会被超管校验挡成 403。
+  # 也可用环境变量 ADMIN_SUPER_USERNAMES 覆盖（env 优先级高于本文件）。
+  super-usernames: ${ADMIN_SUPER_USERNAMES:}
+  access:
+    region-api-url: ${ADMIN_REGION_API_URL:https://ipinfo.io/%s/json}
+    region-api-token: ${ADMIN_REGION_API_TOKEN:}
+    region-api-timeout-ms: ${ADMIN_REGION_API_TIMEOUT_MS:3000}
+# 转存图片识别沿用搬家 RapidOCR / UIE 协议。
+rapidocr:
+  enabled: ${RAPIDOCR_ENABLED:false}
+  base-url: ${RAPIDOCR_BASE_URL:http://127.0.0.1:18001}
+  ocr-path: ${RAPIDOCR_OCR_PATH:/ocr}
+  qrcode-path: ${RAPIDOCR_QRCODE_PATH:/qrcode}
+  uie-base-url: ${RAPIDOCR_UIE_BASE_URL:http://127.0.0.1:7860}
+  uie-contact-path: ${RAPIDOCR_UIE_CONTACT_PATH:/uie/contact}
+  connect-timeout-ms: ${RAPIDOCR_CONNECT_TIMEOUT_MS:5000}
+  read-timeout-ms: ${RAPIDOCR_READ_TIMEOUT_MS:30000}

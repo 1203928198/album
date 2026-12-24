@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.TransactionRecordMapper">
+
+    <sql id="selfIncomeDisplayRows">
+        SELECT t.id, 'transaction' AS record_type,
+               t.transaction_no COLLATE utf8mb4_unicode_ci AS transaction_no, t.user_id,
+               t.account_type, t.transaction_type, t.business_type, t.amount, t.amount_cent,
+               t.status, t.remark, NULL AS description, t.create_time,
+               t.order_no AS linked_order_no
+        FROM transaction_record t
+        WHERE t.account_type = 1
+          AND (t.transaction_type IS NULL OR t.transaction_type &lt;&gt; 3
+               OR t.business_type IS NULL OR t.business_type &lt;&gt; 6)
+        UNION ALL
+        SELECT p.id, 'fee' AS record_type,
+               p.pay_order_no COLLATE utf8mb4_unicode_ci AS transaction_no,
+               o.seller_id AS user_id, 1 AS account_type, 2 AS transaction_type,
+               '9' AS business_type, p.fee_amount AS amount, NULL AS amount_cent, 1 AS status,
+               NULL AS remark,
+               CONCAT('&quot;', COALESCE(NULLIF(b.nickname, ''), NULLIF(b.username, ''), '买家'),
+                      '&quot;购买&quot;', COALESCE(NULLIF(o.product_name, ''), '商品'),
+                      '&quot;等商品的交易手续费') AS description,
+               COALESCE(p.pay_time, p.update_time) AS create_time,
+               p.biz_order_no AS linked_order_no
+        FROM payment_order p
+        INNER JOIN order_info o ON p.biz_order_no = o.order_no COLLATE utf8mb4_unicode_ci
+        LEFT JOIN sys_user b ON b.id = o.user_id
+        WHERE o.order_type = 1 AND o.seller_id IS NOT NULL
+          AND p.pay_status IN (3, 6) AND p.fee_amount &gt; 0
+    </sql>
+
+    <sql id="selfIncomeDisplayWhere">
+        <if test="userId != null">AND r.user_id = #{userId}</if>
+        <if test="username != null and username != ''">
+            AND EXISTS (SELECT 1 FROM sys_user u WHERE u.id = r.user_id
+                AND u.username LIKE CONCAT('%', #{username}, '%'))
+        </if>
+        <if test="transactionType != null">AND r.transaction_type = #{transactionType}</if>
+        <if test="businessType != null">AND r.business_type = #{businessType}</if>
+        <if test="startTime != null">AND r.create_time &gt;= #{startTime}</if>
+        <if test="endTime != null">AND r.create_time &lt;= #{endTime}</if>
+    </sql>
+
+    <select id="pageSelfIncomeDisplay" resultType="com.example.ht.entity.TransactionRecord">
+        SELECT r.* FROM (<include refid="selfIncomeDisplayRows"/>) r
+        WHERE 1 = 1 <include refid="selfIncomeDisplayWhere"/>
+        ORDER BY r.create_time DESC, r.id DESC, r.record_type DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countSelfIncomeDisplay" resultType="long">
+        SELECT COUNT(*) FROM (<include refid="selfIncomeDisplayRows"/>) r
+        WHERE 1 = 1 <include refid="selfIncomeDisplayWhere"/>
+    </select>
+
+    <!-- 分页查询用户交易记录 -->
+    <select id="pageTransactionRecords" resultType="com.example.ht.entity.TransactionRecord">
+        SELECT * FROM transaction_record WHERE user_id = #{userId}
+        <if test="accountType != null and accountType == 1">
+            AND (transaction_type IS NULL OR transaction_type &lt;&gt; 3
+                 OR business_type IS NULL OR business_type &lt;&gt; 6)
+        </if>
+        <if test="accountType != null">
+            AND account_type = #{accountType}
+        </if>
+        <if test="transactionType != null">
+            AND transaction_type = #{transactionType}
+        </if>
+        <if test="businessType != null">
+            AND business_type = #{businessType}
+        </if>
+        <if test="startTime != null">
+            <![CDATA[ AND create_time >= #{startTime} ]]>
+        </if>
+        <if test="endTime != null">
+            <![CDATA[ AND create_time <= #{endTime} ]]>
+        </if>
+        ORDER BY create_time DESC LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 统计用户交易记录数量 -->
+    <select id="countTransactionRecords" resultType="long">
+        SELECT COUNT(*) FROM transaction_record WHERE user_id = #{userId}
+        <if test="accountType != null">
+            AND account_type = #{accountType}
+        </if>
+        <if test="transactionType != null">
+            AND transaction_type = #{transactionType}
+        </if>
+        <if test="businessType != null">
+            AND business_type = #{businessType}
+        </if>
+        <if test="startTime != null">
+            <![CDATA[ AND create_time >= #{startTime} ]]>
+        </if>
+        <if test="endTime != null">
+            <![CDATA[ AND create_time <= #{endTime} ]]>
+        </if>
+    </select>
+
+    <!-- 统计用户指定时间范围内的收入总金额 -->
+    <select id="sumIncomeAmount" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(amount), 0) FROM transaction_record
+        WHERE user_id = #{userId} AND transaction_type = 1
+        <if test="accountType != null">
+            AND account_type = #{accountType}
+        </if>
+        <if test="startTime != null">
+            <![CDATA[ AND create_time >= #{startTime} ]]>
+        </if>
+        <if test="endTime != null">
+            <![CDATA[ AND create_time <= #{endTime} ]]>
+        </if>
+    </select>
+
+    <!-- 统计用户指定时间范围内的支出总金额 -->
+    <select id="sumExpenseAmount" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(amount), 0) FROM transaction_record
+        WHERE user_id = #{userId} AND transaction_type = 2
+        <if test="accountType != null">
+            AND account_type = #{accountType}
+        </if>
+        <if test="startTime != null">
+            <![CDATA[ AND create_time >= #{startTime} ]]>
+        </if>
+        <if test="endTime != null">
+            <![CDATA[ AND create_time <= #{endTime} ]]>
+        </if>
+    </select>
+
+    <!-- 按业务类型统计用户交易金额 -->
+    <select id="statisticsByBusinessType" resultType="java.util.Map">
+        SELECT business_type, SUM(amount) as total_amount, COUNT(*) as count
+        FROM transaction_record WHERE user_id = #{userId}
+        <if test="accountType != null">
+            AND account_type = #{accountType}
+        </if>
+        <if test="startTime != null">
+            <![CDATA[ AND create_time >= #{startTime} ]]>
+        </if>
+        <if test="endTime != null">
+            <![CDATA[ AND create_time <= #{endTime} ]]>
+        </if>
+        GROUP BY business_type ORDER BY total_amount DESC
+    </select>
+
+</mapper>

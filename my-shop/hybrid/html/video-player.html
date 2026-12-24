@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>视频播放</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+  #container { position: relative; width: 100%; height: 100%; }
+
+  /* 视频 */
+  #video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+  /* 透明点击层 */
+  #tapLayer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 1; }
+
+  /* 控制层显隐过渡 */
+  .ctrl { transition: opacity 0.25s ease; }
+  .ctrl.show { opacity: 1; pointer-events: auto; }
+  .ctrl.hide { opacity: 0; pointer-events: none; }
+
+  /* 顶部关闭按钮 */
+  #topBar {
+    position: absolute; left: 0; top: 0; width: 100%;
+    padding: calc(env(safe-area-inset-top) + 12px) 12px 10px;
+    z-index: 2;
+  }
+  #closeBtn {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: rgba(0,0,0,0.45);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #closeBtn::before, #closeBtn::after {
+    content: ''; position: absolute; width: 2px; height: 16px; background: #fff; border-radius: 1px;
+  }
+  #closeBtn::before { transform: rotate(45deg); }
+  #closeBtn::after { transform: rotate(-45deg); }
+
+  /* 中央播放/暂停 */
+  #centerBtn {
+    position: absolute; left: 50%; top: 50%;
+    width: 58px; height: 58px; margin-left: -29px; margin-top: -29px;
+    border-radius: 50%; background: rgba(0,0,0,0.42);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 2;
+  }
+  #centerBtn.play .icon::after {
+    content: ''; display: block; margin-left: 4px;
+    border-top: 12px solid transparent; border-bottom: 12px solid transparent; border-left: 18px solid #fff;
+  }
+  #centerBtn.pause .icon {
+    display: flex; gap: 6px;
+  }
+  #centerBtn.pause .icon::before, #centerBtn.pause .icon::after {
+    content: ''; width: 6px; height: 22px; border-radius: 4px; background: #fff;
+  }
+
+  /* 底部控制栏 */
+  #bottomBar {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 17px 14px calc(env(safe-area-inset-bottom) + 15px);
+    background: linear-gradient(to top, rgba(0,0,0,0.86), rgba(0,0,0,0.42), transparent);
+    z-index: 2;
+    display: flex; align-items: center;
+  }
+  .time {
+    font-size: 11px; color: rgba(255,255,255,0.9);
+    width: 36px; text-align: center; flex-shrink: 0;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  #progressWrap {
+    flex: 1; height: 22px; display: flex; align-items: center;
+    margin: 0 4px; position: relative;
+  }
+  #progressTrack {
+    position: relative; width: 100%; height: 3px;
+    border-radius: 999px; background: rgba(255,255,255,0.35);
+  }
+  #progressPlayed {
+    position: absolute; left: 0; top: 0; height: 100%;
+    border-radius: 999px; background: #fff;
+  }
+  #progressDot {
+    position: absolute; top: 50%; width: 8px; height: 8px;
+    border-radius: 50%; background: #fff;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 4px rgba(0,0,0,0.3);
+  }
+</style>
+</head>
+<body>
+<div id="container">
+  <video id="video" autoplay playsinline webkit-playsinline x5-video-player-type="h5" x5-video-player-fullscreen="false"></video>
+
+  <div id="tapLayer"></div>
+
+  <div id="topBar" class="ctrl show">
+    <div id="closeBtn"></div>
+  </div>
+
+  <div id="centerBtn" class="ctrl show play">
+    <div class="icon"></div>
+  </div>
+
+  <div id="bottomBar" class="ctrl show">
+    <div class="time" id="curTime">0:00</div>
+    <div id="progressWrap">
+      <div id="progressTrack">
+        <div id="progressPlayed"></div>
+        <div id="progressDot"></div>
+      </div>
+    </div>
+    <div class="time" id="durTime">0:00</div>
+  </div>
+</div>
+
+<script>
+(function() {
+  // 取 URL 参数
+  function getParam(name) {
+    var m = location.search.match(new RegExp('[?&]' + name + '=([^&]+)'));
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+
+  var video = document.getElementById('video');
+  var src = getParam('url');
+  var poster = getParam('poster');
+  if (src) video.src = src;
+  if (poster) video.poster = poster;
+
+  var tapLayer = document.getElementById('tapLayer');
+  var topBar = document.getElementById('topBar');
+  var centerBtn = document.getElementById('centerBtn');
+  var bottomBar = document.getElementById('bottomBar');
+  var closeBtn = document.getElementById('closeBtn');
+  var curTimeEl = document.getElementById('curTime');
+  var durTimeEl = document.getElementById('durTime');
+  var progressPlayed = document.getElementById('progressPlayed');
+  var progressDot = document.getElementById('progressDot');
+  var progressWrap = document.getElementById('progressWrap');
+  var progressTrack = document.getElementById('progressTrack');
+
+  var controlsVisible = true;
+  var hideTimer = null;
+  var dragging = false;
+  var hasMeta = false;
+
+  function fmt(sec) {
+    var t = Math.max(0, Math.floor(Number(sec) || 0));
+    var m = Math.floor(t / 60);
+    var s = t % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function updateProgress() {
+    if (!video.duration) return;
+    var pct = Math.min(100, Math.max(0, (video.currentTime / video.duration) * 100));
+    progressPlayed.style.width = pct + '%';
+    progressDot.style.left = pct + '%';
+    curTimeEl.textContent = fmt(video.currentTime);
+  }
+
+  function setControls(show) {
+    controlsVisible = show;
+    var cls = show ? 'show' : 'hide';
+    topBar.className = 'ctrl ' + cls;
+    centerBtn.className = 'ctrl ' + cls + (video.paused ? ' play' : ' pause');
+    bottomBar.className = 'ctrl ' + cls;
+  }
+
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    if (video.paused) return;
+    hideTimer = setTimeout(function() {
+      setControls(false);
+    }, 3000);
+  }
+
+  function clearHide() {
+    clearTimeout(hideTimer);
+    hideTimer = null;
+  }
+
+  function seekByX(clientX) {
+    var rect = progressTrack.getBoundingClientRect();
+    var x = clientX - rect.left;
+    x = Math.max(0, Math.min(x, rect.width));
+    var pct = x / rect.width;
+    if (video.duration) {
+      video.currentTime = video.duration * pct;
+      updateProgress();
+    }
+  }
+
+  // 事件：元数据加载
+  video.addEventListener('loadedmetadata', function() {
+    hasMeta = true;
+    durTimeEl.textContent = fmt(video.duration);
+    updateProgress();
+  });
+
+  // 事件：时间更新
+  video.addEventListener('timeupdate', updateProgress);
+
+  // 事件：播放
+  video.addEventListener('play', function() {
+    centerBtn.className = 'ctrl show pause';
+    scheduleHide();
+  });
+
+  // 事件：暂停
+  video.addEventListener('pause', function() {
+    centerBtn.className = 'ctrl show play';
+    setControls(true);
+    clearHide();
+  });
+
+  // 事件：结束
+  video.addEventListener('ended', function() {
+    centerBtn.className = 'ctrl show play';
+    setControls(true);
+    clearHide();
+  });
+
+  // 事件：错误
+  video.addEventListener('error', function() {
+    alert('视频加载失败');
+    post({ action: 'error' });
+  });
+
+  // 点击空白切换控制层
+  tapLayer.addEventListener('click', function() {
+    if (controlsVisible) {
+      setControls(false);
+      clearHide();
+    } else {
+      setControls(true);
+      if (!video.paused) scheduleHide();
+    }
+  });
+
+  // 关闭按钮
+  closeBtn.addEventListener('click', function(e) {
+    e.stopPropagation();
+    post({ action: 'back' });
+  });
+
+  // 中央播放/暂停
+  centerBtn.addEventListener('click', function(e) {
+    e.stopPropagation();
+    setControls(true);
+    clearHide();
+    if (video.paused) {
+      video.play();
+    } else {
+      video.pause();
+    }
+  });
+
+  // 进度条触摸拖动
+  progressWrap.addEventListener('touchstart', function(e) {
+    dragging = true;
+    clearHide();
+    seekByX(e.touches[0].clientX);
+  });
+  progressWrap.addEventListener('touchmove', function(e) {
+    if (!dragging) return;
+    seekByX(e.touches[0].clientX);
+  });
+  progressWrap.addEventListener('touchend', function() {
+    dragging = false;
+    if (!video.paused) scheduleHide();
+  });
+  progressWrap.addEventListener('click', function(e) {
+    e.stopPropagation();
+    seekByX(e.clientX);
+  });
+
+  // 向 uni-app 发送消息
+  function post(data) {
+    if (window.uni && uni.postMessage) {
+      uni.postMessage({ data: data });
+    }
+    // 备选：通过 URL hash 或 localStorage 通信（部分环境 uni.postMessage 不可用）
+    try {
+      window.parent.postMessage(JSON.stringify(data), '*');
+    } catch(err) {}
+  }
+
+  // 首次自动播放兜底
+  video.play().catch(function() {});
+})();
+</script>
+</body>
+</html>

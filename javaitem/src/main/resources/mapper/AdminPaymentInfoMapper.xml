@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.payment.mapper.AdminPaymentInfoMapper">
+
+    <!--
+      需求6：管理端支付信息查询（只读）
+      筛选条件片段（列表/总数/汇总三处复用），别名统一 po=payment_order。
+      口径：
+        * 时间按 po.create_time 闭区间 [startTime, endTime]，字符串 yyyy-MM-dd HH:mm:ss，MySQL datetime 隐式比较；
+        * keyword 命中支付单号/业务订单号/第三方流水号/渠道交易号，或 sys_user(deleted=0) 昵称/账号（EXISTS 子查询，
+          不影响行数）；用户名列缺失或用户已逻辑删除时昵称返回 null；
+        * userId/payStatus/payMethod 精确匹配（走 payment_order 现有单列索引）。
+    -->
+    <sql id="payInfoFilter">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    po.pay_order_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR po.biz_order_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR po.third_pay_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR po.channel_trade_no LIKE CONCAT('%', #{keyword}, '%')
+                    OR EXISTS (
+                        SELECT 1 FROM sys_user s2
+                        WHERE s2.id = po.user_id
+                          AND (s2.deleted IS NULL OR s2.deleted = 0)
+                          AND (s2.nickname LIKE CONCAT('%', #{keyword}, '%')
+                               OR s2.username LIKE CONCAT('%', #{keyword}, '%'))
+                    )
+                )
+            </if>
+            <if test="userId != null">
+                AND po.user_id = #{userId}
+            </if>
+            <if test="payStatus != null">
+                AND po.pay_status = #{payStatus}
+            </if>
+            <if test="payMethod != null and payMethod != ''">
+                AND po.pay_method = #{payMethod}
+            </if>
+            <if test="startTime != null and startTime != ''">
+                AND po.create_time &gt;= #{startTime}
+            </if>
+            <if test="endTime != null and endTime != ''">
+                AND po.create_time &lt;= #{endTime}
+            </if>
+        </where>
+    </sql>
+
+    <!-- 列表行：昵称 LEFT JOIN sys_user(仅未逻辑删除)，最新退款状态走 refund_order.idx_pay_order_no 子查询 -->
+    <select id="selectPayInfoPage" resultType="com.example.ht.payment.dto.AdminPaymentInfoRowDTO">
+        SELECT
+            po.id                         AS payment_id,
+            po.pay_order_no               AS pay_order_no,
+            po.biz_order_no               AS order_no,
+            po.user_id                    AS user_id,
+            COALESCE(NULLIF(su.nickname, ''), NULLIF(su.username, '')) AS user_nickname,
+            po.pay_method                 AS pay_method,
+            po.pay_status                 AS pay_status,
+            po.payment_amount             AS payment_amount,
+            po.channel_trade_no           AS channel_trade_no,
+            po.third_pay_no               AS third_pay_no,
+            po.pay_time                   AS pay_time,
+            po.create_time                AS create_time,
+            (SELECT ro.refund_status
+               FROM refund_order ro
+              WHERE ro.pay_order_no = po.pay_order_no
+              ORDER BY ro.create_time DESC, ro.id DESC
+              LIMIT 1)                    AS refund_status
+        FROM payment_order po
+        LEFT JOIN sys_user su ON su.id = po.user_id AND (su.deleted IS NULL OR su.deleted = 0)
+        <include refid="payInfoFilter"/>
+        ORDER BY
+        <choose>
+            <when test="sort == 'pay_time'">po.pay_time</when>
+            <when test="sort == 'payment_amount'">po.payment_amount</when>
+            <otherwise>po.create_time</otherwise>
+        </choose>
+        <choose>
+            <when test="order == 'asc'">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>
+        , po.id DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 同条件总数（不加 join，避免计数翻倍） -->
+    <select id="countPayInfo" resultType="long">
+        SELECT COUNT(1)
+        FROM payment_order po
+        <include refid="payInfoFilter"/>
+    </select>
+
+    <!--
+      汇总（页头卡）：成功金额=pay_status IN (3,6) 的 payment_amount 合计；
+      失败数=pay_status=4 笔数；
+      退款金额=命中支付单关联退款单(refund_status=3)的 refund_amount 合计（相关子查询按 pay_order_no 命中
+      refund_order 索引 idx_pay_order_no / idx_ro_payno_refundstatus，避免 LEFT JOIN 行数翻倍）。
+    -->
+    <select id="selectPayInfoStats" resultType="com.example.ht.payment.dto.AdminPaymentInfoStatsDTO">
+        SELECT
+            COUNT(*) AS total_count,
+            COALESCE(SUM(CASE WHEN po.pay_status IN (3, 6) THEN po.payment_amount ELSE 0 END), 0) AS success_amount,
+            SUM(CASE WHEN po.pay_status = 4 THEN 1 ELSE 0 END) AS fail_count,
+            COALESCE(SUM(
+                (SELECT COALESCE(SUM(ro.refund_amount), 0)
+                   FROM refund_order ro
+                  WHERE ro.pay_order_no = po.pay_order_no
+                    AND ro.refund_status = 3)
+            ), 0) AS refund_amount
+        FROM payment_order po
+        <include refid="payInfoFilter"/>
+    </select>
+
+</mapper>

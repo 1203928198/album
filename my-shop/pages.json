@@ -1,0 +1,1676 @@
+{
+	"easycom": {
+		"autoscan": true,
+		"custom": {
+			"^u-icon$": "@/uview-ui/components/u-icon/u-icon.vue",
+			"^u-avatar$": "@/uview-ui/components/u-avatar/u-avatar.vue",
+			"^uni-icons$": "@/components/UniIconsLite/UniIconsLite.vue",
+			"^uni-popup$": "@/components/UniPopupLite/UniPopupLite.vue",
+			"^uni-swipe-action$": "@/components/UniSwipeActionLite/UniSwipeActionLite.vue",
+			"^uni-swipe-action-item$": "@/components/UniSwipeActionItemLite/UniSwipeActionItemLite.vue",
+			"^uni-forms$": "@/components/UniFormsLite/UniFormsLite.vue",
+			"^uni-forms-item$": "@/components/UniFormsItemLite/UniFormsItemLite.vue",
+			"^uni-data-select$": "@/components/UniDataSelectLite/UniDataSelectLite.vue",
+			"^uni-rate$": "@/components/UniRateLite/UniRateLite.vue",
+			"^uni-number-box$": "@/components/UniNumberBoxLite/UniNumberBoxLite.vue",
+			"^u-(.*)": "@/uview-ui/components/u-$1/u-$1.vue",
+			"^uni-(.*)": "@dcloudio/uni-ui/lib/uni-$1/uni-$1.vue"
+		}
+	},
+	"pages": [
+		{
+			"path": "pages/index/start",
+			"style": {
+				"navigationBarTitleText": "启动",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/index/index",
+			"style": {
+				"navigationBarTitleText": "好友动态",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/friend/friend",
+			"style": {
+				"navigationBarTitleText": "好友",
+				"navigationStyle": "custom",
+				"navigationBarBackgroundColor": "#ffffff",
+				"backgroundColor": "#ffffff",
+				"backgroundColorTop": "#ffffff",
+				"backgroundColorBottom": "#ffffff"
+			}
+		},
+		{
+			"path": "pages/ShoppingCart/ShoppingCart",
+			"style": {
+				"navigationBarTitleText": "购物车",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/ShoppingCart/ShoppingCartFull",
+			"style": {
+				"navigationBarTitleText": "购物车",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/mailbox/mailbox",
+			"style": {
+				"navigationBarTitleText": "信箱",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/mine/mine",
+			"style": {
+				"navigationBarTitleText": "我的",
+				"navigationStyle": "custom"
+			}
+		}
+	],
+	"subPackages": [
+		{
+			"root": "subpages/marketing",
+			"pages": [
+				{"path": "share", "style": {"navigationStyle": "default", "navigationBarTitleText": "分享活动"}},
+				{"path": "detail", "style": {"navigationStyle": "custom", "navigationBarTitleText": "活动详情"}},
+				{"path": "list", "style": {"navigationStyle": "default", "navigationBarTitleText": "营销活动"}},
+				{"path": "activityForm", "style": {"navigationStyle": "default", "navigationBarTitleText": "营销活动"}},
+				{"path": "couponForm", "style": {"navigationStyle": "default", "navigationBarTitleText": "营销活动"}},
+				{"path": "claimRecords", "style": {"navigationStyle": "default", "navigationBarTitleText": "领券记录"}}
+			]
+		},
+		{
+			"root": "subpages/payment",
+			"pages": [
+				{
+					"path": "bridge",
+					"style": {
+						"navigationBarTitleText": "微信支付"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/mailbox",
+			"pages": [
+				{
+					"path": "chatList",
+					"style": {
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "messageDetail",
+					"style": {
+						"navigationStyle": "custom"
+					}
+			},
+			{
+				"path": "appVideoPlayer",
+				"style": {
+					"navigationBarTitleText": "视频播放",
+					"navigationStyle": "custom"
+				}
+			},
+				{
+					"path": "pushDynamic",
+					"style": {
+						"navigationBarTitleText": "推送动态"
+					}
+				},
+				{
+					"path": "pushDynamicMore",
+					"style": {
+						"navigationBarTitleText": "更多推送动态"
+					}
+				},
+				{
+					"path": "subscriberList",
+					"style": {
+						"navigationBarTitleText": "订阅者管理"
+					}
+				},
+				{
+					"path": "officialNotice",
+					"style": {
+						"navigationBarTitleText": "官方通知"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/productList",
+			"pages": [
+				{
+					"path": "productList",
+					"style": {
+						// 【2026-10-30 还原｜甲方要求「先还原，先不做」】需求三-9 子项
+						// 「列表头部复用店铺装修头部样式」已整体撤回：本页不再自绘导航栏、
+						// 也不再复用店铺装修门头，因此不需要 navigationStyle=custom，
+						// 三端（H5 / 小程序 / APP）统一回到默认的原生导航栏，标题仍为「宝贝」，
+						// 与 2026-10-23 该需求开始之前完全一致。
+						// 若日后重启该需求，需重新加回 navigationStyle=custom（仅 H5）并恢复
+						// productList.vue 里的自绘导航栏 + 门头（可从提交 6b09fad6 取回）。
+						// 这里不再写 navigationStyle：globalStyle 也没有该字段，
+						// 缺省即为原生导航栏（与 2026-10-23 之前逐字一致）。
+						"navigationBarTitleText": "宝贝"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/search",
+			"pages": [
+				{
+					"path": "searchCenter",
+					"style": {
+						"navigationBarTitleText": "\u641c\u7d22"
+					}
+				},
+				{
+					"path": "searchPage",
+					"style": {
+						"navigationBarTitleText": "\u641c\u7d22"
+					}
+				},
+				// 2026-11-01 新增：搜图结果专页（首页「拍照搜同款」按钮 → 相机 → 本页）。
+				// 页面自带一条自定义导航栏（左侧关闭 + 居中标题「按图片找同款」），
+				// 与参考截图一致，因此用 navigationStyle: custom，状态栏避让由页面内部计算。
+				{
+					"path": "imageSearchPage",
+					"style": {
+						"navigationStyle": "custom",
+						// 2026-11-02：页面标题按甲方新截图统一为「搜图片同款」，
+						// 与页面内自定义导航栏标题保持一致（App/H5 回退标题也用这个）。
+						"navigationBarTitleText": "搜图片同款"
+					}
+				}
+			]
+		},
+		// 【2026-10-30 新增｜需求「APP 补齐从微信聊天选择」】微信聊天文件导入中转页。
+		// 背景：微信只在小程序里提供 wx.chooseMessageFile（选某个会话里的聊天图片），App 无等价能力。
+		// 所以 App 借道自家小程序：生成 URL Scheme 唤起微信打开本页 → 用户选聊天文件并上传
+		// → 「确认导入」写回导入会话 → App 回到前台取回文件继续搜图。
+		// 只在小程序端注册：H5 / APP 产物里不存在该页（App 只负责唤起微信，不直接打开它）。
+		// 条件编译裁掉后，前后两个分包对象仍是合法 JSON（逗号位置已核对）。
+		// #ifdef MP-WEIXIN
+		{
+			"root": "subpages/importFromChat",
+			"pages": [
+				{
+					"path": "importFromChat",
+					"style": {
+						"navigationBarTitleText": "从聊天导入图片"
+					}
+				}
+			]
+		},
+		// #endif
+		{
+			"root": "subpages/productBatch",
+			"pages": [
+				{
+					"path": "productBatch",
+					"style": {
+						"navigationBarTitleText": "批量管理"
+					}
+				},
+				{
+					"path": "scheduleList",
+					"style": {
+						"navigationBarTitleText": "定时任务"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/friend",
+			"pages": [
+				{
+					"path": "friendList",
+					"style": {
+						"navigationStyle": "custom",
+						"navigationBarTitleText": "好友",
+						"backgroundColor": "#ffffff",
+						"disableScroll": true
+					}
+				},
+				{
+					"path": "myCustomerOrFans",
+					"style": {
+						"navigationBarTitleText": "我的客户/粉丝",
+						"navigationBarBackgroundColor": "#ffffff",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/supplier",
+			"pages": [
+				{
+					"path": "supplier",
+					"style": {
+						"navigationBarTitleText": "供应商",
+						"navigationBarBackgroundColor": "#ffffff",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/user",
+			"pages": [
+                {"path":"cleanup-list","style":{"navigationBarTitleText":"清理列表"}},
+                {"path":"storefront","style":{"navigationStyle":"custom","navigationBarTitleText":"店铺","backgroundColor":"#ffffff","disableScroll":true}},
+				{
+					"path": "user",
+					"style": {
+						"navigationBarTitleText": "店铺",
+						"navigationStyle": "custom",
+						"enablePullDownRefresh": true,
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "dateProducts",
+					"style": {
+						"navigationBarTitleText": "日期商品",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "previewShop",
+					"style": {
+						"navigationBarTitleText": "装修预览",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			// 体积优化：绑定微信/手机号、开店入口为独立低频页，从 subpages/user 分包拆出，
+			"root": "subpages/account",
+			"pages": [
+                {"path":"workbench","style":{"navigationStyle":"custom","navigationBarTitleText":"工作台"}},
+                {"path":"switchAccount","style":{"navigationStyle":"custom","navigationBarTitleText":"切换账号"}},
+				{
+					"path": "bindWechat",
+					"style": {
+						"navigationBarTitleText": "绑定微信",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "bindPhone",
+					"style": {
+						"navigationBarTitleText": "绑定手机号",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "shopEntry",
+					"style": {
+						"navigationBarTitleText": "店铺",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/dynamicDetails",
+			"pages": [
+				{
+					"path": "dynamicDetails",
+					"style": {
+						"navigationBarTitleText": "动态详情",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/login",
+			"pages": [
+                {"path":"resetPassword","style":{"navigationStyle":"custom","navigationBarTitleText":"找回密码"}},
+				{
+					"path": "login",
+					"style": {
+						"navigationBarTitleText": "登录",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "forceLogin",
+					"style": {
+						"navigationBarTitleText": "需要登录"
+					}
+				},
+				{
+					"path": "phoneLogincpopy",
+					"style": {
+						"navigationBarTitleText": "本机号码登录",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "quickLogin",
+					"style": {
+						"navigationBarTitleText": "手机快捷登录",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "H5Login",
+					"style": {
+						"navigationBarTitleText": "快捷登录",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "weixinReturn",
+					"style": {
+						"navigationBarTitleText": "",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/agreement",
+			"pages": [
+				{
+					"path": "user-agreement",
+					"style": {
+						"navigationBarTitleText": "用户服务协议",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "privacy-policy",
+					"style": {
+						"navigationBarTitleText": "隐私政策",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "recharge-agreement",
+					"style": {
+						"navigationBarTitleText": "权益充值协议",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/auth",
+			"pages": [
+				{
+					"path": "personal",
+					"style": {
+						"navigationBarTitleText": "个人店铺主体认证",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "enterprise",
+					"style": {
+						"navigationBarTitleText": "企业店铺主体认证",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/kami",
+			"pages": [
+				{
+					"path": "buyCard",
+					"style": {
+						"navigationBarTitleText": "代理商中心"
+					}
+				},
+				{
+					"path": "cardList",
+					"style": {
+						"navigationBarTitleText": "我的卡密"
+					}
+				},
+				{
+					"path": "earnings",
+					"style": {
+						"navigationBarTitleText": "卡密购买收益明细"
+					}
+				},
+				{
+					"path": "BuyAgain",
+					"style": {
+						"navigationBarTitleText": "会员卡密购买"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/mine",
+			"pages": [
+				{"path": "moreApps/moreApps", "style": {"navigationStyle": "custom", "navigationBarTitleText": "更多应用"}},
+				{
+					"path": "shopLink/shopLink",
+					"style": {
+						"navigationBarTitleText": "相册网址",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
+					"path": "qrcode/qrcodeShare",
+					"style": {
+						"navigationBarTitleText": "二维码",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "settings/settings",
+					"style": {
+						"navigationBarTitleText": "我的设置"
+					}
+				},
+				{
+					"path": "settings/shippingSettings",
+					"style": {
+						"navigationBarTitleText": "发货设置"
+					}
+				},
+				{
+					"path": "settings/deliveryTemplates",
+					"style": {
+						"navigationBarTitleText": "运费模板"
+					}
+				},
+				{
+					"path": "settings/editDeliveryTemplate",
+					"style": {
+						"navigationBarTitleText": "编辑运费模板"
+					}
+				},
+				{
+					"path": "settings/selectArea",
+					"style": {
+						"navigationBarTitleText": "选择地区"
+					}
+				},
+				{
+					"path": "settings/shippingRuleDetail",
+					"style": {
+						"navigationBarTitleText": "默认运费规则"
+					}
+				},
+				{
+					"path": "settings/notDeliveryArea",
+					"style": {
+						"navigationBarTitleText": "不配送地区"
+					}
+				},
+				{
+					"path": "settings/shippingRule",
+					"style": {
+						"navigationBarTitleText": "运费规则"
+					}
+				},
+				{
+					"path": "settings/pickupPoints",
+					"style": {
+						"navigationBarTitleText": "提货点管理"
+					}
+				},
+				{
+					"path": "settings/pickupPointEdit",
+					"style": {
+						"navigationBarTitleText": "编辑提货点"
+					}
+				},
+				{
+					"path": "benefitCompare/benefitCompare",
+					"style": {
+						"navigationBarTitleText": "权益对比",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "qrdisplay/qrdisplay",
+					"style": {
+						"navigationBarTitleText": "我的二维码",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "mywallet/mywallet",
+					"style": {
+						"navigationBarTitleText": "我的钱包"
+					}
+				},
+				{
+					"path": "recommended/recommended",
+					"style": {
+						"navigationBarTitleText": "推荐返佣"
+					}
+				},
+				{
+					"path": "recommended/records",
+					"style": {
+						"navigationBarTitleText": "推荐返佣查看全部",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "vipmember/vipmember",
+					"style": {
+						"navigationBarTitleText": "会员中心"
+					}
+				},
+				{
+					"path": "address/address-list",
+					"style": {
+						"navigationBarTitleText": "收货地址"
+					}
+				},
+				{
+					"path": "address/edit-address",
+					"style": {
+						"navigationBarTitleText": "地址列表新增修改"
+					}
+				},
+				{
+					"path": "others/customer-service",
+					"style": {
+						"navigationBarTitleText": "我的客服"
+					}
+				},
+				{
+					"path": "others/material-collect",
+					"style": {
+						"navigationBarTitleText": "素材抓图"
+					}
+				},
+				{
+					"path": "others/WechatBusinessAlbum",
+					"style": {
+						"navigationBarTitleText": "微商相册",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "albuminfo/albuminfo",
+					"style": {
+						"navigationBarTitleText": "相册信息",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "moredata/moredata",
+					"style": {
+						"navigationBarTitleText": "更多数据",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "qrcode_old/qrcode",
+					"style": {
+						"navigationBarTitleText": "我的二维码"
+					}
+				},
+				{
+					"path": "qrcode/paymentQrcode",
+					"style": {
+						"navigationBarTitleText": "收款码",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "vectorSync/vectorSync",
+					"style": {
+						"navigationBarTitleText": "同步状态",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "esSyncStats/esSyncStats",
+					"style": {
+						"navigationBarTitleText": "ES同步统计",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "syncBoost/syncBoost",
+					"style": {
+						"navigationBarTitleText": "同步加速套餐",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "hotProducts/hotProducts",
+					"style": {
+						"navigationBarTitleText": "热销商品",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "dealUsers/dealUsers",
+					"style": {
+						"navigationBarTitleText": "交易用户",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "dataStats/dataStats",
+					"style": {
+						"navigationBarTitleText": "店铺统计",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/mywallet",
+			"pages": [
+				{
+					"path": "recharge",
+					"style": {
+						"navigationBarTitleText": "账户充值",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "withdraw",
+					"style": {
+						"navigationBarTitleText": "余额提现",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "incomeExpenseDetail",
+					"style": {
+						"navigationBarTitleText": "收支明细",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "commissionDetail",
+					"style": {
+						"navigationBarTitleText": "佣金明细",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "commissionWithdrawRecords",
+					"style": {
+						"navigationBarTitleText": "提现记录",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "changeRealName",
+					"style": {
+						"navigationBarTitleText": "更换实名认证",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "bankCardList",
+					"style": {
+						"navigationBarTitleText": "银行卡管理",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "addBankCard",
+					"style": {
+						"navigationBarTitleText": "添加银行卡",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "recordDetail",
+					"style": {
+						"navigationBarTitleText": "收支详情",
+						"navigationStyle": "default"
+					}
+				},
+				{
+					"path": "serviceAgreement",
+					"style": {
+						"navigationBarTitleText": "支付服务协议",
+						"navigationStyle": "default"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/order",
+			"pages": [
+				{
+					"path": "all",
+					"style": {
+						"navigationBarTitleText": "订单列表"
+					}
+				},
+				{
+					"path": "order",
+					"style": {
+						"navigationBarTitleText": "我的订单"
+					}
+				},
+				{
+					"path": "confirmm",
+					"style": {
+						"navigationBarTitleText": "确认订单",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "confirm",
+					"style": {
+						"navigationBarTitleText": "确认订单",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "merchantBill",
+					"style": {
+						"navigationBarTitleText": "商家开单",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "ship",
+					"style": {
+						"navigationBarTitleText": "我要发货",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/orderDetail",
+					"style": {
+						"navigationBarTitleText": "订单详情",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/payOrder",
+					"style": {
+						"navigationBarTitleText": "订单详情",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/refundApply",
+					"style": {
+						"navigationBarTitleText": "退款申请"
+					}
+				},
+				{
+					"path": "refundApply/refundApply",
+					"style": {
+						"navigationBarTitleText": "申请退款",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "refundDetail/refundDetail",
+					"style": {
+						"navigationBarTitleText": "售后详情",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "refundSupplement/refundSupplement",
+					"style": {
+						"navigationStyle": "custom",
+						"navigationBarTitleText": "补充凭证"
+					}
+				},
+				{
+					"path": "others/logisticsDetail",
+					"style": {
+						"navigationBarTitleText": "订单详情",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/logisticsMapDetail",
+					"style": {
+						"navigationBarTitleText": "修改物流",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/paySuccess",
+					"style": {
+						"navigationBarTitleText": "支付成功"
+					}
+				},
+				{
+					"path": "others/returnGoods",
+					"style": {
+						"navigationBarTitleText": "退款发货页"
+					}
+				},
+				{
+					"path": "others/orderCommonDetail",
+					"style": {
+						"navigationBarTitleText": "订单详情",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/logisticsEdit",
+					"style": {
+						"navigationBarTitleText": "修改物流信息",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/rightsProtection",
+					"style": {
+						"navigationBarTitleText": "消息订阅",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/tradingGuide",
+					"style": {
+						"navigationBarTitleText": "交易指南",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/orderDetail_two",
+					"style": {
+						"navigationBarTitleText": "订单详情",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/rejectRefund",
+					"style": {
+						"navigationBarTitleText": "填写拒绝退款原因",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/agreeRefund",
+					"style": {
+						"navigationBarTitleText": "同意退款",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/returnedGoods",
+					"style": {
+						"navigationBarTitleText": "退货详情",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/modifyRefund",
+					"style": {
+						"navigationBarTitleText": "退款详情",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/sellerAgreeReturn",
+					"style": {
+						"navigationBarTitleText": "卖家同意退货",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/returnShipping",
+					"style": {
+						"navigationBarTitleText": "退款发货页",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "others/transactionSnapshot",
+					"style": {
+						"navigationBarTitleText": "交易快照",
+						"navigationBarBackgroundColor": "#ffffff",
+						"navigationBarTextStyle": "black"
+					}
+				},
+				{
+					"path": "orderReview/orderReview",
+					"style": {
+						"navigationBarTitleText": "评价订单",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "interventionDetail/interventionDetail",
+					"style": {
+						"navigationBarTitleText": "介入详情"
+					}
+				},
+				{
+					"path": "interventionSupplement/interventionSupplement",
+					"style": {
+						"navigationBarTitleText": "补充证据"
+					}
+				},
+				{
+					"path": "orderDetailEnhanced/orderDetailEnhanced",
+					"style": {
+						"navigationBarTitleText": "订单详情",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/productDetail",
+			"pages": [
+				{
+					"path": "productDetail",
+					"style": {
+						"navigationBarTitleText": "商品详情",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "productDetail-simple",
+					"style": {
+						"navigationBarTitleText": "商品详情测试页",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/addProduct",
+			"pages": [
+				{
+					"path": "addProduct",
+					"style": {
+						"navigationBarTitleText": "添加图文",
+						"navigationStyle": "custom",
+						"disableScroll": true
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/transferProduct",
+			"pages": [
+				{
+					"path": "transferProduct",
+					"style": {
+						"navigationBarTitleText": "一键转存"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/myProductList",
+			"pages": [
+				{
+					"path": "myProductList",
+					"style": {
+						"navigationBarTitleText": "我的商品",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/NewProduct",
+			"pages": [
+				{
+					"path": "NewProduct",
+					"style": {
+						"navigationBarTitleText": "上新"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/TransactionNotice",
+			"pages": [
+				{
+					"path": "TransactionNotice",
+					"style": {
+						"navigationBarTitleText": "交易通知"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/AddressList",
+			"pages": [
+				{
+					"path": "AddressList",
+					"style": {
+						"navigationBarTitleText": "发货/退货地址"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/AddressEdit",
+			"pages": [
+				{
+					"path": "AddressEdit",
+					"style": {
+						"navigationBarTitleText": "编辑地址"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/batchTransfer",
+			"pages": [
+				{
+					"path": "batchTransfer",
+					"style": {
+						"navigationBarTitleText": "批量转存"
+					}
+				},
+				{
+					"path": "official",
+					"style": {
+						"navigationBarTitleText": "批量文案设置"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/manyProduct",
+			"pages": [
+				{
+					"path": "manyProduct",
+					"style": {
+						"navigationBarTitleText": "多价格设置"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/autoTransfer",
+			"pages": [
+				{
+					"path": "autoTransfer",
+					"style": {
+						"navigationBarTitleText": "自动转存"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/category",
+			"pages": [
+				{
+					"path": "index",
+					"style": {
+						"navigationBarTitleText": "分类管理"
+					}
+				},
+				{
+					"path": "first",
+					"style": {
+						"navigationBarTitleText": "一级分类管理"
+					}
+				},
+				{
+					"path": "firstEdit",
+					"style": {
+						"navigationBarTitleText": "编辑一级分类管理"
+					}
+				},
+				{
+					"path": "second",
+					"style": {
+						"navigationBarTitleText": "二级分类管理"
+					}
+				},
+				{
+					"path": "secondEdit",
+					"style": {
+						"navigationBarTitleText": "编辑二级分类管理"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/noticeDetail",
+			"pages": [
+				{
+					"path": "noticeDetail",
+					"style": {
+						"navigationBarTitleText": "公告详情"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/pushNewProduct",
+			"pages": [
+				{
+					"path": "pushNewProduct",
+					"style": {
+						"navigationBarTitleText": "推送上新"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/recycle",
+			"pages": [
+				{
+					"path": "recycle",
+					"style": {
+						"navigationBarTitleText": "回收站"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/SelectArticle",
+			"pages": [
+				{
+					"path": "SelectArticle",
+					"style": {
+						"navigationBarTitleText": "选择图文"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/search",
+			"pages": [
+				{
+					"path": "search",
+					"style": {
+						"navigationBarTitleText": "搜索"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/batchProduct",
+			"pages": [
+				{
+					"path": "batchProduct",
+					"style": {
+						"navigationBarTitleText": "批量管理"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/batchShare",
+			"pages": [
+				{
+					"path": "batchShare",
+					"style": {
+						"navigationBarTitleText": "批量分享"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/customerTag",
+			"pages": [
+				{
+					"path": "list",
+					"style": {
+						"navigationBarTitleText": "客户标签"
+					}
+				},
+				{
+					"path": "edit",
+					"style": {
+						"navigationBarTitleText": "客户标签管理"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/setViewer",
+			"pages": [
+				{
+					"path": "index",
+					"style": {
+						"navigationBarTitleText": "谁可以看"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/bulkEditing",
+			"pages": [
+				{
+					"path": "bulkEditing",
+					"style": {
+						"navigationBarTitleText": "批量编辑"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/MerchandiseMaterials",
+			"pages": [
+				{
+					"path": "MerchandiseMaterials",
+					"style": {
+						"navigationBarTitleText": "商品与素材"
+					}
+				},
+				{
+					"path": "priceControl/priceControl",
+					"style": {
+						"navigationBarTitleText": "价格管理"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/decorateShop",
+			"pages": [
+				{
+					"path": "decorateShop",
+					"style": {
+						"navigationBarTitleText": "装修店铺",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "signboardEditor",
+					"style": {
+						"navigationBarTitleText": "店铺招牌",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "editShopInfo",
+					"style": {
+						"navigationBarTitleText": "编辑店铺信息",
+						"navigationStyle": "custom",
+						"backgroundColor": "#f5f6f7",
+						"backgroundColorTop": "#f5f6f7",
+						"backgroundColorBottom": "#f5f6f7"
+					}
+				},
+				{
+					"path": "wechatContact",
+					"style": {
+						"navigationBarTitleText": "联系微信",
+						"navigationStyle": "custom",
+						"backgroundColor": "#f5f6f7",
+						"backgroundColorTop": "#f5f6f7",
+						"backgroundColorBottom": "#f5f6f7"
+					}
+				},
+				{
+					"path": "selectProduct",
+					"style": {
+						"navigationBarTitleText": "选择内容",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "pdfUpload",
+					"style": {
+						"navigationBarTitleText": "上传PDF",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "announcementEditor",
+					"style": {
+						"navigationBarTitleText": "公告和文本",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "showcaseEditor",
+					"style": {
+						"navigationBarTitleText": "商品橱窗",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "posterEditor",
+					"style": {
+						"navigationBarTitleText": "海报",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "splashPosterEditor",
+					"style": {
+						"navigationBarTitleText": "开屏海报",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "navEditor",
+					"style": {
+						"navigationBarTitleText": "导航",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "carouselEditor",
+					"style": {
+						"navigationBarTitleText": "轮播图",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "videoEditor",
+					"style": {
+						"navigationBarTitleText": "视频",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "productEditor",
+					"style": {
+						"navigationBarTitleText": "全部商品",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "addModule",
+					"style": {
+						"navigationBarTitleText": "添加新模块",
+						"navigationStyle": "custom",
+						"backgroundColor": "#ffffff",
+						"backgroundColorTop": "#ffffff",
+						"backgroundColorBottom": "#ffffff"
+					}
+				},
+				{
+					"path": "skinEditor",
+					"style": {
+						"navigationBarTitleText": "一键换肤",
+						"navigationStyle": "custom",
+						"backgroundColor": "#f5f6f7",
+						"backgroundColorTop": "#f5f6f7",
+						"backgroundColorBottom": "#f5f6f7"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/shopLanding",
+			"pages": [
+				{
+					"path": "shopLanding",
+					"style": {
+						"navigationBarTitleText": "店铺装修"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/camera",
+			"pages": [
+				{
+					"path": "camera",
+					"style": {
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/shop/moveProducts",
+			"pages": [
+				{
+					"path": "index",
+					"style": {
+						"navigationBarTitleText": "素材同步"
+					}
+				},
+				{
+					"path": "move/products",
+					"style": {
+						"navigationBarTitleText": "选择商品"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/storage",
+			"pages": [
+				{
+					"path": "home",
+					"style": {
+						"navigationBarTitleText": "云空间"
+					}
+				},
+				{
+					"path": "cleanup",
+					"style": {
+						"navigationBarTitleText": "云空间清理"
+					}
+				},
+				{
+					"path": "cleanup-list",
+					"style": {
+						"navigationBarTitleText": "清理列表"
+					}
+				},
+				{
+					"path": "auto-cleanup",
+					"style": {
+						"navigationBarTitleText": "自动清理"
+					}
+				},
+				{
+					"path": "exclude-products",
+					"style": {
+						"navigationBarTitleText": "不允许清理的商品"
+					}
+				},
+				{
+					"path": "recycle-bin",
+					"style": {
+						"navigationBarTitleText": "回收站"
+					}
+				},
+				{
+					"path": "faq",
+					"style": {
+						"navigationBarTitleText": "云空间常见问题"
+					}
+				},
+				{
+					"path": "buy-storage",
+					"style": {
+						"navigationBarTitleText": "购买存储空间"
+					}
+				},
+				{
+					"path": "storage-orders",
+					"style": {
+						"navigationBarTitleText": "购买记录"
+					}
+				}
+			]
+		},
+		{
+			"root": "subpages/maincertification",
+			"pages": [
+				{
+					"path": "maincertification",
+					"style": {
+						"navigationBarTitleText": "店铺主体认证",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "SubmitMaterials",
+					"style": {
+						"navigationBarTitleText": "编辑资料",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "SubmitMaterialsPersonal",
+					"style": {
+						"navigationBarTitleText": "个人编辑资料",
+						"navigationStyle": "custom"
+					}
+				},
+				{
+					"path": "AuditStatus",
+					"style": {
+						"navigationBarTitleText": "审核状态",
+						"navigationStyle": "custom"
+					}
+				}
+			]
+		}
+	],
+	"preloadRule": {
+		"pages/index/index": {
+			"network": "all",
+			"packages": ["subpages/user"]
+		},
+		"pages/mine/mine": {
+			"network": "all",
+			"packages": ["subpages/user"]
+		}
+	},
+	"globalStyle": {
+		"navigationBarBackgroundColor": "#ffffff",
+		"navigationBarTextStyle": "black",
+		"navigationBarTitleText": "uni-app",
+		"backgroundColor": "#ffffff"
+	},
+	"uniIdRouter": {},
+	"tabBar": {
+		"selectedColor": "#45A3FD",
+		"list": [
+			{
+				"iconPath": "static/tabbar/dynamic.png",
+				"selectedIconPath": "static/tabbar/dynamic_active.png",
+				"pagePath": "pages/index/index",
+				"text": "动态"
+			},
+			{
+				"iconPath": "static/tabbar/friend.png",
+				"selectedIconPath": "static/tabbar/friend_active.png",
+				"pagePath": "pages/friend/friend",
+				"text": "好友"
+			},
+			{
+				"iconPath": "static/tabbar/cart.png",
+				"selectedIconPath": "static/tabbar/cart_active.png",
+				"pagePath": "pages/ShoppingCart/ShoppingCart",
+				"text": "购物车"
+			},
+			{
+				"iconPath": "static/tabbar/info.png",
+				"selectedIconPath": "static/tabbar/info_active.png",
+				"pagePath": "pages/mailbox/mailbox",
+				"text": "信箱"
+			},
+			{
+				"iconPath": "static/tabbar/user.png",
+				"selectedIconPath": "static/tabbar/user_active.png",
+				"pagePath": "pages/mine/mine",
+				"text": "我的"
+			}
+		]
+	},
+	"condition" : { //模式配置，仅开发期间生效
+		"current": 0, //当前激活的模式(list 的索引项)
+		"list": [
+			{
+				"name": "", //模式名称
+				"path": "", //启动页面，必选
+				"query": "" //启动参数，在页面的onLoad函数里面得到
+			}
+		]
+	}
+}

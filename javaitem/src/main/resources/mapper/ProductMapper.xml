@@ -1,0 +1,2683 @@
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.product.mapper.ProductMapper">
+
+    <!--
+      ===== 2026-10 来源筛选（source_list）口径说明（改动前请先读完）=====
+
+      背景：本文件所有"按来源筛选"的条件此前统一写成
+            JSON_OVERLAPS(source_list -> '$[*].id', #{source})
+      但 sys_product.source_list 实际存在【两种结构】，线上数据实测（dev 库 1,827,929 条非空）：
+
+        ① 老数据（搬家/转移产生），约 235 条：
+           [{"id": 525, "phone": "...", "nickname": "三点水", "avatarUrl": "...", "avatarDocId": ...}]
+           → 只有这种结构含 "id"，原条件对它有效。
+
+        ② 同步数据（店铺同步 shopsync 产生），约 1,827,217 条（占 99.99%）：
+           [{"time": "...", "type": "shopsync", "shopId": 525, "productId": 6268025}]
+           → 只有 "shopId"，【没有 "id" 字段】。
+             'source_list -> "$[*].id"' 在这类数据上恒为 NULL，JSON_OVERLAPS 恒为 false。
+
+      症状：用户按来源筛选（如选来源「牛逼」）后列表变空，因为绝大多数商品走的是结构 ②。
+
+      修复口径：在原条件之上【追加】一个 OR 分支匹配 $[*].shopId，两种结构任一命中即视为来源匹配：
+            AND (JSON_OVERLAPS(source_list -> '$[*].id',     #{source})
+                 OR JSON_OVERLAPS(source_list -> '$[*].shopId', #{source}))
+      注意：外层括号必须保留。去掉括号会让 OR 把同一 SQL 里其它 AND 条件"或"掉，
+            直接返回超出权限/筛选范围的数据。
+
+      shopId 的语义 = 来源店铺的店主 user_id（已验证 sys_user.id 与之对应），
+      与前端来源弹窗传出的 sourceList（来源用户 id）一致，因此改用 shopId 无需改接口与前端。
+
+      维护提示：若后续 source_list 结构再变化，请"追加 OR 分支"而不是替换已有分支，
+      避免再次把某类历史数据的筛选改坏。
+    -->
+
+    <sql id="fulltextSearch">
+        (
+            MATCH (${alias} name, ${alias}description, ${alias}barcode, ${alias}product_code)
+            AGAINST(#{${kw}} IN NATURAL LANGUAGE MODE))
+    </sql>
+
+    <sql id="fulltextSearchWithTokens">
+        (
+        MATCH(${alias}name, ${alias}description, ${alias}barcode, ${alias}product_code)
+        AGAINST(#{${kw}} IN NATURAL LANGUAGE MODE)
+        <if test="${tokens} != null and ${tokens}.size() > 0">
+            <foreach collection="${tokens}" item="token">
+                OR MATCH(${alias}name, ${alias}description, ${alias}barcode, ${alias}product_code)
+                AGAINST(#{token} IN NATURAL LANGUAGE MODE)
+            </foreach>
+        </if>
+        )
+    </sql>
+
+    <sql id="fulltextFastSearchWithTokens">
+        (
+        ${alias}barcode = #{${kw}}
+        OR ${alias}product_code = #{${kw}}
+        OR MATCH(${alias}name, ${alias}description, ${alias}barcode, ${alias}product_code)
+        AGAINST(CONCAT(#{${kw}}, '*') IN BOOLEAN MODE)
+        <if test="${tokens} != null and ${tokens}.size() > 0">
+            <foreach collection="${tokens}" item="token">
+                OR MATCH(${alias}name, ${alias}description, ${alias}barcode, ${alias}product_code)
+                AGAINST(CONCAT(#{token}, '*') IN BOOLEAN MODE)
+            </foreach>
+        </if>
+        )
+    </sql>
+
+    <sql id="basicFulltextSearch">
+        (
+            MATCH (${alias} name, ${alias}barcode, ${alias}product_code)
+            AGAINST(#{${kw}} IN NATURAL LANGUAGE MODE))
+    </sql>
+
+    <sql id="basicFulltextSearchWithTokens">
+        (
+        MATCH(${alias}name, ${alias}barcode, ${alias}product_code)
+        AGAINST(#{${kw}} IN NATURAL LANGUAGE MODE)
+        <if test="${tokens} != null and ${tokens}.size() > 0">
+            <foreach collection="${tokens}" item="token">
+                OR MATCH(${alias}name, ${alias}barcode, ${alias}product_code)
+                AGAINST(#{token} IN NATURAL LANGUAGE MODE)
+            </foreach>
+        </if>
+        )
+    </sql>
+
+    <sql id="descriptionFulltextSearch">
+        (
+            MATCH (${alias}description)
+            AGAINST(#{${kw}} IN NATURAL LANGUAGE MODE))
+    </sql>
+
+    <sql id="descriptionFulltextSearchWithTokens">
+        (
+        MATCH(${alias}description)
+        AGAINST(#{${kw}} IN NATURAL LANGUAGE MODE)
+        <if test="${tokens} != null and ${tokens}.size() > 0">
+            <foreach collection="${tokens}" item="token">
+                OR MATCH(${alias}description)
+                AGAINST(#{token} IN NATURAL LANGUAGE MODE)
+            </foreach>
+        </if>
+        )
+    </sql>
+
+    <sql id="basicFulltextFastSearchWithTokens">
+        (
+        ${alias}barcode = #{${kw}}
+        OR ${alias}product_code = #{${kw}}
+        OR MATCH(${alias}name, ${alias}barcode, ${alias}product_code)
+        AGAINST(CONCAT(#{${kw}}, '*') IN BOOLEAN MODE)
+        <if test="${tokens} != null and ${tokens}.size() > 0">
+            <foreach collection="${tokens}" item="token">
+                OR MATCH(${alias}name, ${alias}barcode, ${alias}product_code)
+                AGAINST(CONCAT(#{token}, '*') IN BOOLEAN MODE)
+            </foreach>
+        </if>
+        )
+    </sql>
+
+    <!--
+        需求11.1-28「链接店铺风格2」：品牌筛选（可选）。
+
+        brand 由 service 侧（LikePatternEscaper）做好 LIKE 通配符转义后再传进来，
+        这里直接按 MySQL 默认转义字符 \ 使用；brand 为 null / 空串时整段跳过，
+        保证"不传品牌"时拼出的 SQL 与老版本逐字一致。
+
+        alias 传表别名（带点，如 "p."）；语句里没有别名时传 ""，与上面几个全文检索片段同规矩。
+    -->
+    <sql id="brandNameLikeFilter">
+        <if test="brand != null and brand != ''">
+            AND ${alias}name LIKE CONCAT('%', #{brand}, '%')
+        </if>
+    </sql>
+
+    <update id="clearPinStatusForOtherProducts">
+        UPDATE sys_product
+        SET is_pinned = 0
+        WHERE create_user_id = #{userId}
+          AND id != #{currentId}
+    </update>
+
+    <select id="selectByUserId" resultType="com.example.ht.product.entity.Product">
+        SELECT p.*,
+        u.nickname as user_nickname,
+        u.is_vip,
+        u.is_agent,
+        u.avatar_name
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status != 0
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+    </select>
+
+    <select id="selectByUserIdWithFilter" resultType="com.example.ht.product.entity.Product">
+        SELECT p.*,
+        u.nickname as user_nickname,
+        u.is_vip,
+        u.is_agent,
+        u.avatar_name
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status IN (0, 1)
+        <if test="excludePinned != null and excludePinned == true">
+            AND p.is_pinned = 0
+        </if>
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+            </include>
+            )
+        </if>
+        <if test="startTime != null and startTime != ''">
+            AND DATE(p.update_time) >= #{startTime}
+        </if>
+        <if test="endTime != null and endTime != ''">
+            AND DATE(p.update_time) &lt;= #{endTime}
+        </if>
+        <if test="sourceList != null and sourceList != ''">
+            AND p.source_list like concat('%', #{sourceList}, '%')
+        </if>
+        <if test="categoryList != null and categoryList != ''">
+            AND p.category_list like concat('%', #{categoryList}, '%')
+        </if>
+        ORDER BY
+        <choose>
+            <when test="sortType == 'comprehensive'">
+                p.is_pinned DESC, p.create_time DESC
+            </when>
+            <when test="sortType == 'new'">
+                p.create_time DESC
+            </when>
+            <when test="sortType == 'price'">
+                <choose>
+                    <when test="sortOrder == 'asc'">
+                        CAST(p.price AS DECIMAL(10,2)) ASC
+                    </when>
+                    <otherwise>
+                        CAST(p.price AS DECIMAL(10,2)) DESC
+                    </otherwise>
+                </choose>
+            </when>
+            <otherwise>
+                p.is_pinned DESC, p.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectListByFollowerBySearch" resultType="com.example.ht.product.entity.Product">
+        SELECT p.*,
+        u.nickname as user_nickname,
+        u.phone as phone,
+        u.is_vip,
+        u.is_agent,
+        u.avatar_name,
+        pc.product_id is not null as is_collection
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        LEFT JOIN product_collection pc on pc.product_id = p.id AND pc.user_id = #{userId}
+        WHERE p.deleted = 0
+        AND p.status = 1
+        <!-- AND p.create_user_id in (SELECT u.id FROM user_follow uf LEFT JOIN sys_user u ON uf.following_id = u.id where uf.follower_id = #{userId})-->
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.create_time DESC
+    </select>
+
+    <select id="selectListByUpNew" resultType="com.example.ht.product.entity.Product">
+        SELECT p.*,
+        u.nickname as user_nickname,
+        u.is_vip,
+        u.is_agent,
+        u.avatar_name
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        WHERE p.deleted = 0
+        AND p.status = 1
+        AND ((p.create_user_id in (SELECT u.id FROM user_follow uf LEFT JOIN sys_user u ON uf.following_id = u.id where
+        uf.follower_id = #{userId}) and p.push_view = 2) or (p.create_user_id = #{userId} and (p.push_view = 1 or
+        p.push_view = 2)))
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.create_time DESC
+    </select>
+
+    <select id="selectByCategory" resultType="com.example.ht.product.entity.Product">
+        SELECT *
+        FROM sys_product
+        WHERE FIND_IN_SET(#{categoryId}, category_ids) > 0
+          AND deleted = 0
+          AND status = 1
+        ORDER BY create_time DESC
+    </select>
+
+    <select id="selectByStatus" resultType="com.example.ht.product.entity.Product">
+        SELECT *
+        FROM sys_product
+        WHERE status = #{status}
+          AND deleted = 0
+        ORDER BY create_time DESC
+    </select>
+
+    <update id="deductInventory">
+        UPDATE sys_product
+        SET inventory   = inventory - #{quantity},
+            update_time = NOW()
+        WHERE id = #{productId}
+          AND inventory >= #{quantity}
+          AND status = 1
+          AND deleted = 0
+    </update>
+
+    <update id="rollbackInventory">
+        UPDATE sys_product
+        SET inventory   = inventory + #{quantity},
+            update_time = NOW()
+        WHERE id = #{productId}
+          AND deleted = 0
+    </update>
+
+    <select id="searchByKeywords" resultType="com.example.ht.product.entity.Product">
+        SELECT p.*,
+        u.nickname as user_nickname,
+        u.is_vip,
+        u.is_agent,
+        u.avatar_name
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        WHERE p.deleted = 0
+        AND p.status = 1
+        <if test="keywords != null and keywords.size() > 0">
+            AND (
+            <foreach collection="keywords" item="keyword" separator=" OR ">
+                MATCH(p.name, p.description, p.barcode, p.product_code)
+                AGAINST(#{keyword} IN NATURAL LANGUAGE MODE)
+                OR p.tags LIKE CONCAT('%', #{keyword}, '%')
+            </foreach>
+            )
+        </if>
+        ORDER BY p.sales_count DESC, p.view_count DESC, p.create_time DESC
+        <if test="limit != null">
+            LIMIT #{limit}
+        </if>
+    </select>
+    <select id="selectMyShopProductByUserIdWithComprehensiveSort"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.*,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="basicFulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null ">
+            and p.create_time between #{start} and #{end}
+        </if>
+        <if test="category != '[]' and category != '' ">
+            and p.category_ids LIKE CONCAT('%', #{category}, '%')
+        </if>
+        <if test="source != '[]' and source != '' ">
+            and p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+
+
+        ORDER BY p.is_pinned DESC, p.update_time DESC
+    </select>
+    <select id="selectByUserIdNewProducts" resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.*,
+        u.nickname AS userNickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        <where>
+            p.create_user_id = #{userId}
+            AND p.deleted = 0
+            AND p.status = 1
+
+            <if test="searchWords != null and searchWords != ''">
+                AND (
+                <include refid="fulltextSearchWithTokens">
+                    <property name="alias" value="p."/>
+                    <property name="kw" value="searchWords"/>
+                    <property name="tokens" value="keywordTokens"/>
+                </include>
+                )
+            </if>
+            <if test="start != null and end != null">
+                AND p.create_time between #{start} and #{end}
+            </if>
+        </where>
+        GROUP BY p.id
+        ORDER BY p.create_time DESC
+    </select>
+
+    <select id="selectFollowingProducts"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.*,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent,
+        CASE WHEN EXISTS (
+        SELECT 1
+        FROM product_collection pc
+        WHERE pc.product_id = p.id
+        AND pc.user_id = #{userId}
+        ) THEN 1 ELSE 0 END AS is_collected
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        WHERE p.deleted = 0
+        AND p.status = 1
+        AND p.create_user_id IN (
+        SELECT following_id FROM user_follow WHERE follower_id = #{userId} AND status = 1
+        )
+
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextFastSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+
+        GROUP BY p.id
+        ORDER BY
+        <choose>
+            <when test="sortType == 'price'">
+                <choose>
+                    <when test="priceAscending != null and priceAscending">
+                        COALESCE(p.price_num, 0) ASC,
+                    </when>
+                    <otherwise>
+                        COALESCE(p.price_num, 0) DESC,
+                    </otherwise>
+                </choose>
+                p.create_time DESC
+            </when>
+            <when test="sortType == 'new'">
+                p.create_time DESC
+            </when>
+            <otherwise>
+                ROW_NUMBER() OVER (PARTITION BY p.create_user_id ORDER BY p.is_pinned DESC, p.create_time DESC, p.id
+                DESC),
+                CASE p.create_user_id
+                <foreach collection="createUserIdList" item="item" index="index">
+                    WHEN #{item} THEN ${index}
+                </foreach>
+                ELSE 999999
+                END,
+                p.is_pinned DESC,
+                p.create_time DESC,
+                p.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectFollowingProductIds"
+            resultType="String">
+        SELECT
+        p.id
+        FROM sys_product p
+        inner join user_follow f on (f.following_id = p.create_user_id and f.follower_id = #{userId} and f.status = 1)
+        WHERE p.deleted = 0
+        AND p.status = 1
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        ORDER BY
+        <choose>
+            <when test="sortType == 'price'">
+                <choose>
+                    <when test="priceAscending != null and priceAscending">
+                        COALESCE(p.price_num, 0) ASC,
+                    </when>
+                    <otherwise>
+                        COALESCE(p.price_num, 0) DESC,
+                    </otherwise>
+                </choose>
+                p.create_time DESC
+            </when>
+            <when test="sortType == 'new'">
+                p.create_time DESC
+            </when>
+            <otherwise>
+                FIELD(p.id
+                <foreach item="item" collection="ids">
+                    , #{item}
+                </foreach>
+                )
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="countFollowingProductsOptimized" resultType="long">
+        SELECT
+        count(1)
+        FROM sys_product p
+        WHERE p.deleted = 0
+        AND p.status = 1
+        AND p.create_user_id in
+        <foreach collection="createUserIdList" item="item" separator="," open="(" close=")">
+            #{item}
+        </foreach>
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="basicFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+    </select>
+
+    <select id="selectFollowingProductIdsOptimized"
+            resultType="String">
+        SELECT
+        p.id
+        FROM sys_product p
+        WHERE p.deleted = 0
+        AND p.status = 1
+        AND p.create_user_id in
+        <foreach collection="createUserIdList" item="item" separator="," open="(" close=")">
+            #{item}
+        </foreach>
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextFastSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        ORDER BY
+        <choose>
+            <when test="sortType == 'price'">
+                <choose>
+                    <when test="priceAscending != null and priceAscending">
+                        COALESCE(p.price_num, 0) ASC,
+                    </when>
+                    <otherwise>
+                        COALESCE(p.price_num, 0) DESC,
+                    </otherwise>
+                </choose>
+                p.create_time DESC
+            </when>
+            <when test="sortType == 'new'">
+                p.create_time DESC
+            </when>
+            <otherwise>
+                p.is_pinned DESC,
+                p.create_time DESC,
+                p.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectFollowingProductIdsRoundRobin"
+            resultType="String">
+        SELECT ranked.id
+        FROM (
+        SELECT
+        p.id,
+        p.create_user_id,
+        p.is_pinned,
+        p.create_time,
+        ROW_NUMBER() OVER (
+        PARTITION BY p.create_user_id
+        ORDER BY p.is_pinned DESC, p.create_time DESC, p.id DESC
+        ) AS row_num,
+        CASE p.create_user_id
+        <foreach collection="createUserIdList" item="item" index="index">
+            WHEN #{item} THEN ${index}
+        </foreach>
+        ELSE 999999
+        END AS user_order
+        FROM sys_product p
+        WHERE p.deleted = 0
+        AND p.status = 1
+        AND p.create_user_id in
+        <foreach collection="createUserIdList" item="item" separator="," open="(" close=")">
+            #{item}
+        </foreach>
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        ) ranked
+        ORDER BY ranked.row_num, ranked.user_order, ranked.is_pinned DESC, ranked.create_time DESC, ranked.id DESC
+    </select>
+
+    <select id="selectFollowingProductIdsBySingleUser"
+            resultType="String">
+        SELECT p.id
+        FROM sys_product p
+        WHERE p.deleted = 0
+        AND p.status = 1
+        AND p.create_user_id = #{createUserId}
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="basicFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        ORDER BY p.is_pinned DESC, p.create_time DESC, p.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countFollowingProducts" resultType="long">
+        SELECT
+        count(1)
+        FROM sys_product p
+        inner join user_follow f on (f.following_id = p.create_user_id and f.follower_id = #{userId} and f.status = 1)
+        WHERE p.deleted = 0
+        AND p.status = 1
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="basicFulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_list IS NULL OR JSON_LENGTH(p.category_list) = 0)
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list->'$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+    </select>
+
+    <select id="selectFollowingProductsByIds"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.*,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent,
+        CASE WHEN pc.product_id IS NOT NULL THEN 1 ELSE 0 END AS is_collected
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        LEFT JOIN product_collection pc ON pc.product_id = p.id AND pc.user_id = #{userId}
+        WHERE p.id in
+        <foreach item="item" collection="ids" separator="," open="(" close=")">
+            #{item}
+        </foreach>
+        GROUP BY p.id
+        ORDER BY
+        <choose>
+            <when test="sortType == 'price'">
+                <choose>
+                    <when test="priceAscending != null and priceAscending">
+                        COALESCE(p.price_num, 0) ASC,
+                    </when>
+                    <otherwise>
+                        COALESCE(p.price_num, 0) DESC,
+                    </otherwise>
+                </choose>
+                p.create_time DESC
+            </when>
+            <when test="sortType == 'new'">
+                p.create_time DESC
+            </when>
+            <otherwise>
+                FIELD(p.id
+                <foreach item="item" collection="ids">
+                    , #{item}
+                </foreach>
+                )
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectFollowingProductsWithSelf"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.*,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent,
+        CASE WHEN pc.product_id IS NOT NULL THEN 1 ELSE 0 END AS is_collected
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        LEFT JOIN product_collection pc ON pc.product_id = p.id AND pc.user_id = #{userId}
+        WHERE p.deleted = 0
+        AND p.status = 1
+        AND p.create_user_id IN (
+        SELECT following_id FROM user_follow WHERE follower_id = #{userId} AND status = 1
+        UNION SELECT #{userId}
+        )
+
+        <if test="searchWords != null and searchWords != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="searchWords"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_list IS NULL OR JSON_LENGTH(p.category_list) = 0)
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list->'$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+
+        GROUP BY p.id
+        ORDER BY
+        <choose>
+            <when test="sortType == 'price'">
+                <choose>
+                    <when test="priceAscending != null and priceAscending">
+                        COALESCE(p.price_num, 0) ASC,
+                    </when>
+                    <otherwise>
+                        COALESCE(p.price_num, 0) DESC,
+                    </otherwise>
+                </choose>
+                p.create_time DESC
+            </when>
+            <when test="sortType == 'new'">
+                p.create_time DESC
+            </when>
+            <otherwise>
+                p.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectMyShopProductByUserIdWithPageLite"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.image_List,
+        p.image_doc_ids,
+        p.main_image,
+        p.main_image_doc_id,
+        p.name,
+        p.description,
+        p.create_time,
+        p.update_Time,
+        p.price
+        from (select id from sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category.length() > 0 and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+
+        <if test="source != null and source.length() > 0 and source != '[]'">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}) temp
+        LEFT JOIN sys_product p ON temp.id = p.id
+        <!--        ORDER BY p.is_pinned DESC, p.create_time DESC-->
+    </select>
+
+    <select id="selectMyShopProductIdsByUserIdWithPageLite" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category.length() > 0 and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source.length() > 0 and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value="p."/>
+        </include>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="basicFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectMyShopProductIdsByUserIdWithPageLiteFastKeyword" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category.length() > 0 and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source.length() > 0 and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value="p."/>
+        </include>
+        AND (
+        <include refid="fulltextFastSearchWithTokens">
+            <property name="alias" value="p."/>
+            <property name="kw" value="keyword"/>
+            <property name="tokens" value="keywordTokens"/>
+        </include>
+        )
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectMyShopProductByUserIdWithPageLiteDescriptionFallback"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.image_List,
+        p.image_doc_ids,
+        p.main_image,
+        p.main_image_doc_id,
+        p.name,
+        p.description,
+        p.create_time,
+        p.update_Time,
+        p.price
+        from (select id from sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category.length() > 0 and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source.length() > 0 and source != '[]'">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}) temp
+        LEFT JOIN sys_product p ON temp.id = p.id
+    </select>
+
+    <select id="selectMyShopProductIdsByUserIdWithPageLiteDescriptionFallback" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category.length() > 0 and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source.length() > 0 and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value="p."/>
+        </include>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectProductIdByUserIdForBatchManage"
+            resultType="string">
+        SELECT
+        p.id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+            </include>
+            )
+        </if>
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_list IS NULL OR JSON_LENGTH(p.category_list) = 0)
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list->'$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != '[]' and source != ''">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+
+        ORDER BY
+        p.is_pinned DESC,
+        p.create_time DESC
+        <if test="limitNum > 0">
+            LIMIT #{limitNum}
+        </if>
+    </select>
+
+    <!-- 缁煎悎鎺掑簭鍒嗛〉鏌ヨ -->
+    <select id="selectMyShopProductByUserIdWithPage"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.*,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM (
+        SELECT id FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+            </include>
+            )
+        </if>
+
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+
+        <if test="source != '[]' and source != ''">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+        ) AS temp
+        LEFT JOIN sys_product p ON temp.id = p.id
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        <!--        ORDER BY p.is_pinned DESC, p.create_time DESC-->
+    </select>
+
+    <select id="selectMyShopProductByUserIdWithPage2" resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.name,
+        p.description,
+        p.image_list,
+        p.image_doc_ids,
+        p.viewer,
+        p.category_list,
+        p.source_list,
+        p.barcode,
+        p.product_code,
+        p.delivery_method,
+        p.fixed_price,
+        p.price,
+        p.price_num,
+        p.price_type,
+        p.price_users,
+        p.price1,
+        p.price1_num,
+        p.price1_type,
+        p.price1_users,
+        p.price2,
+        p.price2_num,
+        p.price2_type,
+        p.price2_users,
+        p.price3,
+        p.price3_num,
+        p.price3_type,
+        p.price3_users,
+        p.price4,
+        p.price4_num,
+        p.price4_type,
+        p.price4_users,
+        p.price_range_type,
+        p.price_rule,
+        p.hide_desc_price,
+        p.hide_contact,
+        p.inventory,
+        p.category_id,
+        p.main_image,
+        p.main_image_doc_id,
+        p.weight,
+        p.spec_list,
+        p.status,
+        p.create_user_id,
+        p.create_time,
+        p.update_time,
+        p.is_pinned,
+        p.deleted,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM (
+        SELECT id FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+
+        <if test="source != '[]' and source != ''">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+        ) AS temp
+        LEFT JOIN sys_product p ON temp.id = p.id
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+    </select>
+
+    <select id="selectMyShopProductIdsByUserIdWithPage2" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != '[]' and source != ''">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="basicFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 店铺普通商品（排除置顶）。
+         置顶商品改由 /product/user/{userId}/pinned 单独分页下发给置顶区，
+         这里只取非置顶，避免置顶挤占首页分页坑位、导致普通区每页条数达不到配置值。 -->
+    <select id="selectMyShopProductIdsExcludePinned" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        AND (p.is_pinned IS NULL OR p.is_pinned = 0)
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != '[]' and source != ''">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="basicFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectMyShopProductIdsByUserIdWithPage2FastKeyword" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != '[]' and source != ''">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        AND (
+        <include refid="fulltextFastSearchWithTokens">
+            <property name="alias" value="p."/>
+            <property name="kw" value="keyword"/>
+            <property name="tokens" value="keywordTokens"/>
+        </include>
+        )
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectMyShopProductByUserIdWithPage2DescriptionFallback"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.name,
+        p.description,
+        p.image_list,
+        p.image_doc_ids,
+        p.viewer,
+        p.category_list,
+        p.source_list,
+        p.barcode,
+        p.product_code,
+        p.delivery_method,
+        p.fixed_price,
+        p.price,
+        p.price_num,
+        p.price_type,
+        p.price_users,
+        p.price1,
+        p.price1_num,
+        p.price1_type,
+        p.price1_users,
+        p.price2,
+        p.price2_num,
+        p.price2_type,
+        p.price2_users,
+        p.price3,
+        p.price3_num,
+        p.price3_type,
+        p.price3_users,
+        p.price4,
+        p.price4_num,
+        p.price4_type,
+        p.price4_users,
+        p.price_range_type,
+        p.price_rule,
+        p.hide_desc_price,
+        p.hide_contact,
+        p.inventory,
+        p.category_id,
+        p.main_image,
+        p.main_image_doc_id,
+        p.weight,
+        p.spec_list,
+        p.status,
+        p.create_user_id,
+        p.create_time,
+        p.update_time,
+        p.is_pinned,
+        p.deleted,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM (
+        SELECT id FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != '[]' and source != ''">
+            AND p.source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+        ) AS temp
+        LEFT JOIN sys_product p ON temp.id = p.id
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+    </select>
+
+    <select id="selectMyShopProductIdsByUserIdWithPage2DescriptionFallback" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != '[]' and source != ''">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectProductByCategoryAndUserId" resultType="com.example.ht.product.entity.Product">
+        SELECT p.id,
+               p.image_list,
+               p.image_doc_ids,
+               p.main_image,
+               p.main_image_doc_id,
+               p.name,
+               p.description,
+               p.product_code,
+               p.barcode,
+               p.create_time,
+               p.update_time,
+               p.price
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+          AND p.deleted = 0
+          AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+    </select>
+
+    <select id="selectProductPageByCategoryAndUserId" resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.image_list,
+        p.image_doc_ids,
+        p.main_image,
+        p.main_image_doc_id,
+        p.name,
+        p.description,
+        p.product_code,
+        p.barcode,
+        p.is_pinned,
+        p.create_time,
+        p.update_time,
+        p.price
+        FROM (
+        SELECT id FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND category_ids LIKE CONCAT('%', #{category}, '%')
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY is_pinned DESC, create_time DESC
+        LIMIT #{offset}, #{size}
+        ) tmp
+        INNER JOIN sys_product p ON tmp.id = p.id
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+    </select>
+
+    <select id="selectProductPageByCategoryAndUserIdLiteKeyword" resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.image_list,
+        p.image_doc_ids,
+        p.main_image,
+        p.main_image_doc_id,
+        p.name,
+        p.description,
+        p.product_code,
+        p.barcode,
+        p.is_pinned,
+        p.create_time,
+        p.update_time,
+        p.price
+        FROM (
+        SELECT id FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND category_ids LIKE CONCAT('%',#{category}, '%')
+        AND (
+        <include refid="basicFulltextSearchWithTokens">
+            <property name="alias" value=""/>
+            <property name="kw" value="keyword"/>
+            <property name="tokens" value="keywordTokens"/>
+        </include>
+        )
+        ORDER BY is_pinned DESC, create_time DESC
+        LIMIT #{offset}, #{size}
+        ) tmp
+        INNER JOIN sys_product p ON tmp.id = p.id
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+    </select>
+
+    <select id="selectProductPageByCategoryAndUserIdDescriptionKeyword"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.image_list,
+        p.image_doc_ids,
+        p.main_image,
+        p.main_image_doc_id,
+        p.name,
+        p.description,
+        p.product_code,
+        p.barcode,
+        p.is_pinned,
+        p.create_time,
+        p.update_time,
+        p.price
+        FROM (
+        SELECT id FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND category_ids LIKE CONCAT('%', #{category}, '%')
+        AND (
+        <include refid="descriptionFulltextSearchWithTokens">
+            <property name="alias" value=""/>
+            <property name="kw" value="keyword"/>
+            <property name="tokens" value="keywordTokens"/>
+        </include>
+        )
+        AND NOT (
+        <include refid="basicFulltextSearchWithTokens">
+            <property name="alias" value=""/>
+            <property name="kw" value="keyword"/>
+            <property name="tokens" value="keywordTokens"/>
+        </include>
+        )
+        ORDER BY is_pinned DESC, create_time DESC
+        LIMIT #{offset}, #{size}
+        ) tmp
+        INNER JOIN sys_product p ON tmp.id = p.id
+        ORDER BY p.is_pinned DESC, p.create_time DESC
+    </select>
+
+    <select id="countProductByCategoryAndUserIdLiteKeyword" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND category_ids LIKE CONCAT('%', #{category}, '%')
+        AND (
+        <include refid="basicFulltextSearchWithTokens">
+            <property name="alias" value=""/>
+            <property name="kw" value="keyword"/>
+            <property name="tokens" value="keywordTokens"/>
+        </include>
+        )
+    </select>
+
+    <select id="countProductByCategoryAndUserId" resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.category_ids LIKE CONCAT('%', #{category}, '%')
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+            </include>
+            )
+        </if>
+    </select>
+
+    <select id="selectProductIdsByCategoryAndUserId" resultType="java.lang.Long">
+        SELECT p.id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+          AND p.deleted = 0
+          AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+    </select>
+
+    <select id="selectBoundProductsByCategoryAndUserId" resultType="com.example.ht.product.entity.Product">
+        SELECT p.id,
+               p.category_list,
+               p.create_user_id
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+          AND p.deleted = 0
+          AND p.category_list IS NOT NULL
+          AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+    </select>
+
+    <select id="countMyShopProductByUserId"
+            resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+
+        <if test="source != '[]' and source != ''">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+    </select>
+
+    <select id="countMyShopProductByUserIdDescriptionFallback"
+            resultType="java.lang.Long">
+        SELECT COUNT(1)
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        <if test="start != null and end != null">
+            AND p.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (p.category_ids IS NULL OR p.category_ids = '' OR p.category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(p.category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != '[]' and source != ''">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(p.source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(p.source_list -> '$[*].shopId', #{source}))
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+    </select>
+
+    <select id="selectNewProductsWithPage"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.name,
+        p.description,
+        p.image_list,
+        p.image_doc_ids,
+        p.viewer,
+        p.category_list,
+        p.source_list,
+        p.barcode,
+        p.product_code,
+        p.delivery_method,
+        p.fixed_price,
+        p.price,
+        p.price_num,
+        p.price_type,
+        p.price_users,
+        p.price1,
+        p.price1_num,
+        p.price1_type,
+        p.price1_users,
+        p.price2,
+        p.price2_num,
+        p.price2_type,
+        p.price2_users,
+        p.price3,
+        p.price3_num,
+        p.price3_type,
+        p.price3_users,
+        p.price4,
+        p.price4_num,
+        p.price4_type,
+        p.price4_users,
+        p.price_range_type,
+        p.price_rule,
+        p.hide_desc_price,
+        p.hide_contact,
+        p.inventory,
+        p.category_id,
+        p.main_image,
+        p.main_image_doc_id,
+        p.weight,
+        p.spec_list,
+        p.status,
+        p.create_user_id,
+        p.create_time,
+        p.update_time,
+        p.is_pinned,
+        p.deleted,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM (
+        SELECT id FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY create_time DESC
+        LIMIT #{offset}, #{size}
+        ) tmp
+        INNER JOIN sys_product p ON tmp.id = p.id
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        ORDER BY p.create_time DESC
+    </select>
+
+    <select id="selectNewProductIdsWithPage" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value=""/>
+        </include>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="basicFulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectNewProductIdsWithPageFastKeyword" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value=""/>
+        </include>
+        AND (
+        <include refid="fulltextFastSearchWithTokens">
+            <property name="alias" value=""/>
+            <property name="kw" value="keyword"/>
+            <property name="tokens" value="keywordTokens"/>
+        </include>
+        )
+        ORDER BY create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectNewProductsWithPageDescriptionFallback"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.name,
+        p.description,
+        p.image_list,
+        p.image_doc_ids,
+        p.viewer,
+        p.category_list,
+        p.source_list,
+        p.barcode,
+        p.product_code,
+        p.delivery_method,
+        p.fixed_price,
+        p.price,
+        p.price_num,
+        p.price_type,
+        p.price_users,
+        p.price1,
+        p.price1_num,
+        p.price1_type,
+        p.price1_users,
+        p.price2,
+        p.price2_num,
+        p.price2_type,
+        p.price2_users,
+        p.price3,
+        p.price3_num,
+        p.price3_type,
+        p.price3_users,
+        p.price4,
+        p.price4_num,
+        p.price4_type,
+        p.price4_users,
+        p.price_range_type,
+        p.price_rule,
+        p.hide_desc_price,
+        p.hide_contact,
+        p.inventory,
+        p.category_id,
+        p.main_image,
+        p.main_image_doc_id,
+        p.weight,
+        p.spec_list,
+        p.status,
+        p.create_user_id,
+        p.create_time,
+        p.update_time,
+        p.is_pinned,
+        p.deleted,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM (
+        SELECT id FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY create_time DESC
+        LIMIT #{offset}, #{size}
+        ) tmp
+        INNER JOIN sys_product p ON tmp.id = p.id
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        ORDER BY p.create_time DESC
+    </select>
+
+    <select id="selectNewProductIdsWithPageDescriptionFallback" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value=""/>
+        </include>
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countNewProducts"
+            resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+        AND p.create_time BETWEEN #{start} AND #{end}
+
+        <if test="keyword != null and keyword != ''">
+            AND (
+            <include refid="fulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+            </include>
+            )
+        </if>
+    </select>
+
+    <select id="selectByUserIdWithPriceSortPage"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.name,
+        p.description,
+        p.image_list,
+        p.image_doc_ids,
+        p.viewer,
+        p.category_list,
+        p.source_list,
+        p.barcode,
+        p.product_code,
+        p.delivery_method,
+        p.fixed_price,
+        p.price,
+        p.price_num,
+        p.price_type,
+        p.price_users,
+        p.price1,
+        p.price1_num,
+        p.price1_type,
+        p.price1_users,
+        p.price2,
+        p.price2_num,
+        p.price2_type,
+        p.price2_users,
+        p.price3,
+        p.price3_num,
+        p.price3_type,
+        p.price3_users,
+        p.price4,
+        p.price4_num,
+        p.price4_type,
+        p.price4_users,
+        p.price_range_type,
+        p.price_rule,
+        p.hide_desc_price,
+        p.hide_contact,
+        p.inventory,
+        p.category_id,
+        p.main_image,
+        p.main_image_doc_id,
+        p.weight,
+        p.spec_list,
+        p.status,
+        p.create_user_id,
+        p.create_time,
+        p.update_time,
+        p.is_pinned,
+        p.deleted,
+        u.nickname as user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM (
+        SELECT id FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        <if test='keyword != null and keyword != ""'>
+            AND (
+            <include refid="fulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY
+        is_pinned DESC,
+        <choose>
+            <when test="ascending != null and ascending == true">
+                price_num ASC
+            </when>
+            <otherwise>
+                price_num DESC
+            </otherwise>
+        </choose>
+        ,
+        create_time DESC
+        LIMIT #{offset}, #{size}
+        ) tmp
+        INNER JOIN sys_product p ON tmp.id = p.id
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        ORDER BY
+        p.is_pinned DESC,
+        <choose>
+            <when test="ascending != null and ascending == true">
+                p.price_num ASC
+            </when>
+            <otherwise>
+                p.price_num DESC
+            </otherwise>
+        </choose>
+        ,
+        p.create_time DESC
+    </select>
+
+    <select id="selectPriceSortedProductIdsWithPage" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value=""/>
+        </include>
+        <if test='keyword != null and keyword != ""'>
+            AND (
+            <include refid="basicFulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY
+        is_pinned DESC,
+        <choose>
+            <when test="ascending != null and ascending == true">
+                price_num ASC
+            </when>
+            <otherwise>
+                price_num DESC
+            </otherwise>
+        </choose>
+        ,
+        create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectPriceSortedProductIdsWithPageFastKeyword" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value=""/>
+        </include>
+        AND (
+        <include refid="fulltextFastSearchWithTokens">
+            <property name="alias" value=""/>
+            <property name="kw" value="keyword"/>
+            <property name="tokens" value="keywordTokens"/>
+        </include>
+        )
+        ORDER BY
+        is_pinned DESC,
+        <choose>
+            <when test="ascending != null and ascending == true">
+                price_num ASC
+            </when>
+            <otherwise>
+                price_num DESC
+            </otherwise>
+        </choose>
+        ,
+        create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectByUserIdWithPriceSortPageDescriptionFallback"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.name,
+        p.description,
+        p.image_list,
+        p.image_doc_ids,
+        p.viewer,
+        p.category_list,
+        p.source_list,
+        p.barcode,
+        p.product_code,
+        p.delivery_method,
+        p.fixed_price,
+        p.price,
+        p.price_num,
+        p.price_type,
+        p.price_users,
+        p.price1,
+        p.price1_num,
+        p.price1_type,
+        p.price1_users,
+        p.price2,
+        p.price2_num,
+        p.price2_type,
+        p.price2_users,
+        p.price3,
+        p.price3_num,
+        p.price3_type,
+        p.price3_users,
+        p.price4,
+        p.price4_num,
+        p.price4_type,
+        p.price4_users,
+        p.price_range_type,
+        p.price_rule,
+        p.hide_desc_price,
+        p.hide_contact,
+        p.inventory,
+        p.category_id,
+        p.main_image,
+        p.main_image_doc_id,
+        p.weight,
+        p.spec_list,
+        p.status,
+        p.create_user_id,
+        p.create_time,
+        p.update_time,
+        p.is_pinned,
+        p.deleted,
+        u.nickname as user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM (
+        SELECT id FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND category_ids LIKE CONCAT('%', #{category}, '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            AND source_ids LIKE CONCAT('%', #{source}, '%')
+        </if>
+        <if test='keyword != null and keyword != ""'>
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY
+        is_pinned DESC,
+        <choose>
+            <when test="ascending != null and ascending == true">
+                price_num ASC
+            </when>
+            <otherwise>
+                price_num DESC
+            </otherwise>
+        </choose>
+        ,
+        create_time DESC
+        LIMIT #{offset}, #{size}
+        ) tmp
+        INNER JOIN sys_product p ON tmp.id = p.id
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        ORDER BY
+        p.is_pinned DESC,
+        <choose>
+            <when test="ascending != null and ascending == true">
+                p.price_num ASC
+            </when>
+            <otherwise>
+                p.price_num DESC
+            </otherwise>
+        </choose>
+        ,
+        p.create_time DESC
+    </select>
+
+    <select id="selectPriceSortedProductIdsWithPageDescriptionFallback" resultType="java.lang.Long">
+        SELECT id
+        FROM sys_product
+        WHERE create_user_id = #{userId}
+        AND deleted = 0
+        AND status = 1
+        <if test="start != null and end != null">
+            AND create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="category != null and category != '' and category != '[]'">
+            <choose>
+                <when test="category == &quot;0&quot; or category == &quot;[0]&quot;">
+                    AND (category_ids IS NULL OR category_ids = '' OR category_ids = '[]')
+                </when>
+                <otherwise>
+                    AND JSON_OVERLAPS(category_list -> '$[*].id', #{category})
+                </otherwise>
+            </choose>
+        </if>
+        <if test="source != null and source != '' and source != '[]'">
+            <!-- 2026-10：来源条件兼容 source_list 两种结构（老数据 {id} / 同步数据 {shopId}），详见 mapper 顶部说明 -->
+            AND (JSON_OVERLAPS(source_list -> '$[*].id', #{source})
+                OR JSON_OVERLAPS(source_list -> '$[*].shopId', #{source}))
+        </if>
+        <include refid="brandNameLikeFilter">
+            <property name="alias" value=""/>
+        </include>
+        <if test='keyword != null and keyword != ""'>
+            AND (
+            <include refid="descriptionFulltextSearchWithTokens">
+                <property name="alias" value=""/>
+                <property name="kw" value="keyword"/>
+                <property name="tokens" value="keywordTokens"/>
+            </include>
+            )
+        </if>
+        ORDER BY
+        is_pinned DESC,
+        <choose>
+            <when test="ascending != null and ascending == true">
+                price_num ASC
+            </when>
+            <otherwise>
+                price_num DESC
+            </otherwise>
+        </choose>
+        ,
+        create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="selectProductListByIds" resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.name,
+        p.description,
+        p.image_list,
+        p.image_doc_ids,
+        p.viewer,
+        p.category_list,
+        p.source_list,
+        p.barcode,
+        p.product_code,
+        p.delivery_method,
+        p.fixed_price,
+        p.price,
+        p.price_num,
+        p.price_type,
+        p.price_users,
+        p.price1,
+        p.price1_num,
+        p.price1_type,
+        p.price1_users,
+        p.price2,
+        p.price2_num,
+        p.price2_type,
+        p.price2_users,
+        p.price3,
+        p.price3_num,
+        p.price3_type,
+        p.price3_users,
+        p.price4,
+        p.price4_num,
+        p.price4_type,
+        p.price4_users,
+        p.price_range_type,
+        p.price_rule,
+        p.hide_desc_price,
+        p.hide_contact,
+        p.inventory,
+        p.category_id,
+        p.main_image,
+        p.main_image_doc_id,
+        p.weight,
+        p.spec_list,
+        p.status,
+        p.create_user_id,
+        p.create_time,
+        p.update_time,
+        p.is_pinned,
+        p.deleted,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        WHERE p.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectProductLiteByIds" resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.id,
+        p.image_List,
+        p.image_doc_ids,
+        p.main_image,
+        p.main_image_doc_id,
+        p.name,
+        p.description,
+        p.create_time,
+        p.update_Time,
+        p.price
+        FROM sys_product p
+        WHERE p.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="countByUserIdWithPriceSort"
+            resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+        AND p.deleted = 0
+        AND p.status = 1
+
+        <if test='keyword != null and keyword != ""'>
+            AND (
+            <include refid="basicFulltextSearch">
+                <property name="alias" value="p."/>
+                <property name="kw" value="keyword"/>
+            </include>
+            )
+        </if>
+    </select>
+
+    <select id="selectNewProductSync"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT p.*
+        FROM sys_product p
+                 LEFT JOIN shop_sync_log s ON (
+            s.rule_id = #{ruleId}
+                and s.source_product_id = p.id
+                and s.status = 2
+            )
+        WHERE p.create_user_id = #{sourceShopId}
+          AND p.deleted = 0
+          AND p.status = 1
+          AND p.update_time >= #{startTime}
+          AND s.id IS NULL
+        ORDER BY p.create_time DESC
+            LIMIT #{limit}
+    </select>
+
+    <update id="batchUpdateDeletedByIdsAndCreateUserId">
+        UPDATE sys_product
+        SET deleted = #{deleted}, update_time = #{updateTime}
+        WHERE id IN
+        <foreach item="item" index="index" collection="ids" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+        AND create_user_id = #{createUserId}
+    </update>
+
+    <select id="selectDocNonIndexedByIds"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT p.*
+        FROM sys_product p
+        left join sys_product_doc_index d
+        on (d.product_id = p.id and d.id is null)
+        WHERE p.id IN
+        <foreach item="item" index="index" collection="ids" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </select>
+
+    <update id="batchUpdateCategoryListByIdsAndCreateUserId">
+        UPDATE sys_product
+        SET category_list = #{categoryList}, update_time = #{updateTime}
+        WHERE id IN
+        <foreach item="item" index="index" collection="ids" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+        AND create_user_id = #{createUserId}
+        AND deleted = 0
+    </update>
+
+    <update id="batchUpdateViewerByIdsAndCreateUserId">
+        UPDATE sys_product
+        SET viewer = #{viewer}, update_time = #{updateTime}
+        WHERE id IN
+        <foreach item="item" index="index" collection="ids" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+        AND create_user_id = #{createUserId}
+        AND deleted = 0
+    </update>
+
+    <update id="batchUnpublishByIdsAndCreateUserId">
+        UPDATE sys_product
+        SET status = #{status}, update_time = #{updateTime}
+        WHERE id IN
+        <foreach item="item" index="index" collection="ids" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+        AND create_user_id = #{createUserId}
+        AND deleted = 0
+    </update>
+
+    <select id="selectProductIdsByCreateUserIdList"
+            resultType="String">
+        SELECT
+        p.id
+        FROM sys_product p
+        WHERE p.deleted = 0
+        AND p.status = 1
+        AND p.create_user_id in
+        <foreach collection="createUserIdList" item="item" separator="," open="(" close=")">
+            #{item}
+        </foreach>
+        ORDER BY p.create_time DESC
+    </select>
+
+    <select id="selectProductsByIds"
+            resultType="com.example.ht.product.entity.Product">
+        SELECT
+        p.*,
+        u.nickname AS user_nickname,
+        u.avatar_name,
+        u.is_vip,
+        u.is_agent
+        FROM sys_product p
+        LEFT JOIN sys_user u ON p.create_user_id = u.id
+        WHERE p.id in
+        <foreach item="item" collection="ids" separator="," open="(" close=")">
+            #{item}
+        </foreach>
+        ORDER BY p.create_time DESC
+    </select>
+</mapper>
+
+

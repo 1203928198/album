@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.config.mapper.CustomerServiceConfigMapper">
+
+    <!-- 查询所有启用的客服配置（按sort_order排序） -->
+    <select id="selectEnabledList" resultType="com.example.ht.config.entity.CustomerServiceConfig">
+        SELECT
+            id, service_type, service_value, service_name,
+            is_enabled, sort_order, create_time, update_time, deleted
+        FROM customer_service_config
+        WHERE is_enabled = 1
+          AND deleted = 0
+        ORDER BY sort_order ASC
+    </select>
+
+</mapper>

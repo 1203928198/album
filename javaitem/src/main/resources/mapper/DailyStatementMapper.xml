@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.statement.mapper.DailyStatementMapper">
+
+    <!-- ==================================================================
+         自营每日对账单（daily_statement）SQL 实现
+         ==================================================================
+         统一时间窗口：[#{startTime}, #{endTime})，由 Service 传入 statDate 00:00:00 ~ statDate+1 00:00:00
+         统一金额单位：元（transaction_record 兼容分/元两种历史写法：
+            COALESCE(NULLIF(amount_cent,0), ROUND(amount*100,0))/100.0；
+            wallet_account 为分，SQL 中 /100.0 换算）
+         ================================================================== -->
+
+    <!-- ==================================================================
+         某用户在一个自然日内的全部对账源数据（单行聚合，无 GROUP BY）
+         口径说明（2026-09 真库体检后资金类换源，transaction_record 在本系统只有 21 行测试数据，
+         不能作为资金来源；改为业务表为主来源）：
+           1) orderAmount   成交额   ：order_info 已支付/成交订单的 total_amount 合计（元）
+                                     口径 = deleted=0 AND seller_id=用户 AND pay_status IN (1,2,3)
+                                            AND pay_time IS NOT NULL AND pay_time 落在窗口
+                                            AND order_status NOT IN (0待付款,4已取消,15交易关闭,16超时取消)
+           2) orderCount    成交单数 ：同一 WHERE 的订单笔数（order_info 粒度，非商品项）
+           3) refundAmount  退款金额 ：refund_order 退款成功(refund_status=3)且退款完成时间落在窗口的退款额合计（元）
+           4) goodsAmount   商品成交额：order_item 明细金额合计（元），用于计算利润（一件商品一行，
+                                     可正确乘拿货价，故不用 order_info.total_amount）
+           5) costAmount    拿货价成本：SUM(order_item.quantity × sys_product.price1_num)（元）
+                                     price1 是 varchar 不能直接参与乘法，故优先数值列 price1_num，
+                                     为空时回退 CAST(price1 AS DECIMAL)；商品不存在/两列都空按 0 计
+                                     商品表逻辑删除不做过滤（历史成本仍要计入）
+           6) rechargeAmount 当日充值（资金流入）：recharge_record(status=3 支付成功，按 pay_time)
+                                     + transaction_record(business_type='3' 且 status=1) 中未被
+                                     recharge_record 覆盖的补计（防双算：同用户+同一天+同金额差<0.01）
+           7) withdrawAmount 当日提现：withdraw_record 打款中(4)/打款完成(5) 的 amount_cent/100，
+                                     按 COALESCE(complete_time, create_time) 归窗口；
+                                     不再读 transaction_record.business_type='4'（同源双写会双算）
+           8) commissionAmount 当日佣金入账：commission_record 已结算(1)/已提现(2) 的 commission_amount（元）合计，
+                                     按 create_time 落在窗口（佣金产生日）
+           9) goodsIncomeAmount 当日商品销售收入：payment_order 支付成功(pay_status=3，该表无 status 列)
+                                     的实付金额（actual_amount → payment_amount 回退），按 pay_time 归窗口，
+                                     通过 biz_order_no 关联 order_info 归属该用户
+          10) settledGoodsAmount 当日已结算商品部分：payment_order 结算金额
+                                     （settlement_amt → actual_amount → payment_amount 回退链）
+          11) userId        ：回显入参用户ID
+         说明：资金加/资金减/资金加减、已结算入账金额由 Service 用上述分量按公示组合计算
+               （资金加 = 充值 + 佣金 + 商品销售收入；资金减 = 提现 + 退款），避免重复子查询与口径分叉；
+               聚合函数无 GROUP BY 时恒返回 1 行，COALESCE(...,0) 保证不会返回 NULL。
+         ================================================================== -->
+    <select id="selectStatementSourceRows" resultType="map">
+        SELECT #{userId} AS userId,
+               <!-- 1) 当日成交额（元） -->
+               (SELECT COALESCE(SUM(o.total_amount), 0)
+                FROM order_info o
+                WHERE o.deleted = 0
+                  AND o.seller_id = #{userId}
+                  AND o.pay_status IN (1, 2, 3)
+                  AND o.pay_time IS NOT NULL
+                  AND o.pay_time &gt;= #{startTime}
+                  AND o.pay_time &lt; #{endTime}
+                  AND o.order_status NOT IN (0, 4, 15, 16)) AS orderAmount,
+               <!-- 2) 当日成交订单数 -->
+               (SELECT COUNT(*)
+                FROM order_info o
+                WHERE o.deleted = 0
+                  AND o.seller_id = #{userId}
+                  AND o.pay_status IN (1, 2, 3)
+                  AND o.pay_time IS NOT NULL
+                  AND o.pay_time &gt;= #{startTime}
+                  AND o.pay_time &lt; #{endTime}
+                  AND o.order_status NOT IN (0, 4, 15, 16)) AS orderCount,
+               <!-- 3) 当日退款金额（元）：退款成功且退款完成时间落在窗口 -->
+               (SELECT COALESCE(SUM(r.refund_amount), 0)
+                FROM refund_order r
+                WHERE r.seller_id = #{userId}
+                  AND r.refund_status = 3
+                  AND r.refund_time &gt;= #{startTime}
+                  AND r.refund_time &lt; #{endTime}) AS refundAmount,
+               <!-- 4) 当日商品成交额（元）：order_item 明细口径，用于计算利润 -->
+               (SELECT COALESCE(SUM(oi.total_amount), 0)
+                FROM order_item oi
+                         JOIN order_info o ON o.order_no = oi.order_no
+                WHERE o.deleted = 0
+                  AND o.seller_id = #{userId}
+                  AND o.pay_status IN (1, 2, 3)
+                  AND o.pay_time IS NOT NULL
+                  AND o.pay_time &gt;= #{startTime}
+                  AND o.pay_time &lt; #{endTime}
+                  AND o.order_status NOT IN (0, 4, 15, 16)) AS goodsAmount,
+               <!-- 5) 当日拿货价成本（元）：数量 × 拿货价（price1 是 varchar，用数值列 price1_num，回退 CAST） -->
+               (SELECT COALESCE(SUM(oi.quantity * COALESCE(sp.price1_num, CAST(NULLIF(sp.price1, '') AS DECIMAL(12, 2)), 0)), 0)
+                FROM order_item oi
+                         JOIN order_info o ON o.order_no = oi.order_no
+                         LEFT JOIN sys_product sp ON sp.id = oi.product_id
+                WHERE o.deleted = 0
+                  AND o.seller_id = #{userId}
+                  AND o.pay_status IN (1, 2, 3)
+                  AND o.pay_time IS NOT NULL
+                  AND o.pay_time &gt;= #{startTime}
+                  AND o.pay_time &lt; #{endTime}
+                  AND o.order_status NOT IN (0, 4, 15, 16)) AS costAmount,
+               <!-- 6) 当日充值（元，资金流入）：recharge_record 支付成功 + transaction_record(3) 未覆盖的补计 -->
+               COALESCE((SELECT SUM(COALESCE(r.amount, 0))
+                         FROM recharge_record r
+                         WHERE r.user_id = #{userId}
+                           AND r.status = 3
+                           AND r.pay_time &gt;= #{startTime}
+                           AND r.pay_time &lt; #{endTime}), 0)
+               + COALESCE((SELECT SUM(COALESCE(NULLIF(t.amount_cent, 0), ROUND(t.amount * 100, 0))) / 100.0
+                           FROM transaction_record t
+                           WHERE t.user_id = #{userId}
+                             AND t.business_type = '3'
+                             AND t.status = 1
+                             AND t.create_time &gt;= #{startTime}
+                             AND t.create_time &lt; #{endTime}
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM recharge_record r2
+                                 WHERE r2.user_id = t.user_id
+                                   AND r2.status = 3
+                                   AND DATE(r2.pay_time) = DATE(t.create_time)
+                                   AND ABS(COALESCE(r2.amount, 0)
+                                           - COALESCE(NULLIF(t.amount_cent, 0), ROUND(t.amount * 100, 0)) / 100.0) &lt; 0.01
+                             )), 0) AS rechargeAmount,
+               <!-- 7) 当日提现（元）：withdraw_record 打款中(4)/打款完成(5)，amount_cent/100 -->
+               (SELECT COALESCE(SUM(COALESCE(w.amount_cent, 0)) / 100.0, 0)
+                FROM withdraw_record w
+                WHERE w.user_id = #{userId}
+                  AND w.status IN (4, 5)
+                  AND COALESCE(w.complete_time, w.create_time) &gt;= #{startTime}
+                  AND COALESCE(w.complete_time, w.create_time) &lt; #{endTime}) AS withdrawAmount,
+               <!-- 8) 当日佣金入账（元）：已结算(1)/已提现(2) 的佣金，按佣金产生时间落窗 -->
+               (SELECT COALESCE(SUM(c.commission_amount), 0)
+                FROM commission_record c
+                WHERE c.user_id = #{userId}
+                  AND c.status IN (1, 2)
+                  AND c.create_time &gt;= #{startTime}
+                  AND c.create_time &lt; #{endTime}) AS commissionAmount,
+               <!-- 9) 当日商品销售收入（元）：payment_order 支付成功(pay_status=3) 实付金额，按 pay_time 归窗口 -->
+               (SELECT COALESCE(SUM(COALESCE(NULLIF(p.actual_amount, 0), p.payment_amount, 0)), 0)
+                FROM payment_order p
+                         JOIN order_info o ON o.order_no = p.biz_order_no
+                WHERE p.pay_status = 3
+                  AND o.deleted = 0
+                  AND o.seller_id = #{userId}
+                  AND p.pay_time &gt;= #{startTime}
+                  AND p.pay_time &lt; #{endTime}) AS goodsIncomeAmount,
+               <!-- 10) 当日已结算商品部分（元）：payment_order 结算金额（settlement_amt → actual_amount → payment_amount） -->
+               (SELECT COALESCE(SUM(COALESCE(NULLIF(p.settlement_amt, 0), NULLIF(p.actual_amount, 0), p.payment_amount, 0)), 0)
+                FROM payment_order p
+                         JOIN order_info o ON o.order_no = p.biz_order_no
+                WHERE p.pay_status = 3
+                  AND o.deleted = 0
+                  AND o.seller_id = #{userId}
+                  AND p.pay_time &gt;= #{startTime}
+                  AND p.pay_time &lt; #{endTime}) AS settledGoodsAmount
+    </select>
+
+    <!-- ==================================================================
+         钱包资金快照（单行）：
+           pendingSettlementAmount 待结算   ：wallet_account.pending_amount_cent / 100.0（分转元）
+           settledAmount           已结算待打款：SUM(balance_cent + frozen_amount_cent) / 100.0
+                                               = 已结算入账余额 + 提现中冻结（即已满足结算条件但尚未打款）
+         钱包表按 (user_id, account_type) 唯一，此处按 user_id 聚合可兼容历史数据；
+         无记录时 SUM 返回 NULL，由 COALESCE 兜底为 0。
+         ================================================================== -->
+    <select id="selectWalletSnapshot" resultType="map">
+        SELECT COALESCE(SUM(w.pending_amount_cent), 0) / 100.0 AS pendingSettlementAmount,
+               COALESCE(SUM(w.balance_cent + w.frozen_amount_cent), 0) / 100.0 AS settledAmount
+        FROM wallet_account w
+        WHERE w.user_id = #{userId}
+          AND w.status = 1
+    </select>
+
+    <!-- 全部自营账户用户ID（account_type=1 自营账户，status=1 正常），用于逐用户生成对账单 -->
+    <select id="selectSelfAccountUserIds" resultType="java.lang.Long">
+        SELECT DISTINCT w.user_id
+        FROM wallet_account w
+        WHERE w.account_type = 1
+          AND w.status = 1
+    </select>
+
+    <!-- ==================================================================
+         幂等写入对账单：INSERT ... ON DUPLICATE KEY UPDATE
+         唯一键 uk_daily_statement_user_date (user_id, account_type, stat_date)
+         - 新增：create_time / update_time 均取当前时间
+         - 已存在：刷新全部指标列与 update_time，create_time 保持不变
+         - 多实例并发下由数据库唯一键保证同一天同一账户只有一条，重复生成结果一致
+         ================================================================== -->
+    <insert id="upsertStatement">
+        INSERT INTO daily_statement (stat_date,
+                                     user_id,
+                                     account_type,
+                                     order_amount,
+                                     order_count,
+                                     refund_amount,
+                                     cost_amount,
+                                     profit_amount,
+                                     recharge_amount,
+                                     withdraw_amount,
+                                     commission_amount,
+                                     fund_in_amount,
+                                     fund_out_amount,
+                                     fund_adjust_amount,
+                                     pending_settlement_amount,
+                                     settled_amount,
+                                     settlement_status,
+                                     remark,
+                                     create_time,
+                                     update_time)
+        VALUES (#{s.statDate},
+                #{s.userId},
+                #{s.accountType},
+                #{s.orderAmount},
+                #{s.orderCount},
+                #{s.refundAmount},
+                #{s.costAmount},
+                #{s.profitAmount},
+                #{s.rechargeAmount},
+                #{s.withdrawAmount},
+                #{s.commissionAmount},
+                #{s.fundInAmount},
+                #{s.fundOutAmount},
+                #{s.fundAdjustAmount},
+                #{s.pendingSettlementAmount},
+                #{s.settledAmount},
+                #{s.settlementStatus},
+                #{s.remark},
+                NOW(),
+                NOW())
+        ON DUPLICATE KEY UPDATE order_amount = VALUES(order_amount),
+                                order_count = VALUES(order_count),
+                                refund_amount = VALUES(refund_amount),
+                                cost_amount = VALUES(cost_amount),
+                                profit_amount = VALUES(profit_amount),
+                                recharge_amount = VALUES(recharge_amount),
+                                withdraw_amount = VALUES(withdraw_amount),
+                                commission_amount = VALUES(commission_amount),
+                                fund_in_amount = VALUES(fund_in_amount),
+                                fund_out_amount = VALUES(fund_out_amount),
+                                fund_adjust_amount = VALUES(fund_adjust_amount),
+                                pending_settlement_amount = VALUES(pending_settlement_amount),
+                                settled_amount = VALUES(settled_amount),
+                                settlement_status = VALUES(settlement_status),
+                                remark = VALUES(remark),
+                                update_time = NOW()
+    </insert>
+
+    <!-- ==================================================================
+         管理端对账单分页列表（含用户昵称/手机号）
+         - userId 非空才按用户过滤；startDate/endDate 非空才按 stat_date 区间过滤（含两端）
+         - 排序：账期倒序，同账期按用户ID升序
+         - statDate 统一格式化为 yyyy-MM-dd 字符串，避免前端时区/格式差异
+         ================================================================== -->
+    <select id="selectStatementPage" resultType="map">
+        SELECT d.user_id                            AS userId,
+               u.nickname                           AS nickname,
+               u.phone                              AS phone,
+               DATE_FORMAT(d.stat_date, '%Y-%m-%d') AS statDate,
+               d.account_type                       AS accountType,
+               d.order_amount                       AS orderAmount,
+               d.order_count                        AS orderCount,
+               d.refund_amount                      AS refundAmount,
+               d.cost_amount                        AS costAmount,
+               d.profit_amount                      AS profitAmount,
+               d.recharge_amount                    AS rechargeAmount,
+               d.withdraw_amount                    AS withdrawAmount,
+               d.commission_amount                  AS commissionAmount,
+               d.fund_in_amount                     AS fundInAmount,
+               d.fund_out_amount                    AS fundOutAmount,
+               d.fund_adjust_amount                 AS fundAdjustAmount,
+               d.pending_settlement_amount          AS pendingSettlementAmount,
+               d.settled_amount                     AS settledAmount,
+               d.settlement_status                  AS settlementStatus
+        FROM daily_statement d
+                 LEFT JOIN sys_user u ON u.id = d.user_id
+        <where>
+            <if test="userId != null">
+                AND d.user_id = #{userId}
+            </if>
+            <if test="startDate != null">
+                AND d.stat_date &gt;= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND d.stat_date &lt;= #{endDate}
+            </if>
+        </where>
+        ORDER BY d.stat_date DESC, d.user_id ASC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 对账单分页总数：过滤条件与 selectStatementPage 保持一致（无需 join 用户表） -->
+    <select id="countStatements" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM daily_statement d
+        <where>
+            <if test="userId != null">
+                AND d.user_id = #{userId}
+            </if>
+            <if test="startDate != null">
+                AND d.stat_date &gt;= #{startDate}
+            </if>
+            <if test="endDate != null">
+                AND d.stat_date &lt;= #{endDate}
+            </if>
+        </where>
+    </select>
+
+</mapper>

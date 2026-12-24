@@ -1,0 +1,36 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "1s"
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "fans_count": {
+        "type": "long"
+      },
+      "new_product_num": {
+        "type": "long"
+      },
+      "dynamic_num": {
+        "type": "long"
+      },
+      "product_total": {
+        "type": "long"
+      },
+      "popularity": {
+        "type": "long"
+      },
+      "popularity_base": {
+        "type": "long"
+      },
+      "shop_id": {
+        "type": "long"
+      },
+      "sync_time": {
+        "type": "date"
+      }
+    }
+  }
+}

@@ -1,0 +1,284 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.feed.mapper.UserDynamicMapper">
+
+    <!-- UserDynamicDTO结果映射 -->
+    <resultMap id="UserDynamicDTOMap" type="com.example.ht.feed.dto.UserDynamicDTO">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="dynamic_type" property="dynamicType"/>
+        <result column="content" property="content"/>
+        <result column="images" property="images" typeHandler="com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler" />
+        <result column="product_id" property="productId"/>
+        <result column="like_count" property="likeCount"/>
+        <result column="comment_count" property="commentCount"/>
+        <result column="share_count" property="shareCount"/>
+        <result column="create_time" property="createTime"/>
+        <!-- 用户信息 -->
+        <result column="user_nickname" property="userNickname"/>
+        <result column="user_avatar" property="userAvatar"/>
+        <result column="user_is_vip" property="userIsVip"/>
+        <result column="user_is_agent" property="userIsAgent"/>
+        <!-- 互动状态 -->
+        <result column="is_liked" property="isLiked"/>
+        <result column="is_collected" property="isCollected"/>
+    </resultMap>
+
+    <!-- 查询用户时间线动态 -->
+    <select id="selectTimelineDynamicList" resultMap="UserDynamicDTOMap">
+        SELECT 
+            d.id,
+            d.user_id,
+            d.dynamic_type,
+            d.content,
+            d.images,
+            d.product_id,
+            d.like_count,
+            d.comment_count,
+            d.share_count,
+            d.create_time,
+            u.nickname as user_nickname,
+            u.avatar_name as user_avatar,
+            u.is_vip as user_is_vip,
+            u.is_agent as user_is_agent,
+            COALESCE((SELECT COUNT(*) FROM dynamic_like WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_liked,
+            COALESCE((SELECT COUNT(*) FROM dynamic_comment WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_collected
+        FROM user_dynamic d
+        LEFT JOIN sys_user u ON d.user_id = u.id
+        WHERE 1=1
+        <if test="timelineType != null">
+            <if test="timelineType == 0">
+                <!-- 全部动态 -->
+            </if>
+            <if test="timelineType == 1">
+                <!-- 关注动态 -->
+                AND d.user_id IN (
+                    SELECT following_id FROM user_follow 
+                    WHERE follower_id = #{userId} AND status = 1
+                )
+            </if>
+            <if test="timelineType == 2">
+                <!-- 推荐动态（热门） -->
+                AND d.like_count >= 10
+            </if>
+        </if>
+        ORDER BY 
+        <choose>
+            <when test="sortBy == 'hot'">
+                d.like_count DESC, d.create_time DESC
+            </when>
+            <when test="sortBy == 'time'">
+                <choose>
+                    <when test="sortOrder == 'asc'">d.create_time ASC</when>
+                    <otherwise>d.create_time DESC</otherwise>
+                </choose>
+            </when>
+            <otherwise>
+                d.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 查询热门动态 -->
+    <select id="selectHotDynamicList" resultMap="UserDynamicDTOMap">
+        SELECT 
+            d.id,
+            d.user_id,
+            d.dynamic_type,
+            d.content,
+            d.images,
+            d.product_id,
+            d.like_count,
+            d.comment_count,
+            d.share_count,
+            d.create_time,
+            u.nickname as user_nickname,
+            u.avatar_name as user_avatar,
+            u.is_vip as user_is_vip,
+            u.is_agent as user_is_agent,
+            COALESCE((SELECT COUNT(*) FROM dynamic_like WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_liked,
+            COALESCE((SELECT COUNT(*) FROM dynamic_comment WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_collected
+        FROM user_dynamic d
+        LEFT JOIN sys_user u ON d.user_id = u.id
+        WHERE d.like_count >= 5
+        ORDER BY d.like_count DESC, d.create_time DESC
+    </select>
+
+    <!-- 查询关注用户的动态 -->
+    <select id="selectFollowingDynamicList" resultMap="UserDynamicDTOMap">
+        SELECT 
+            d.id,
+            d.user_id,
+            d.dynamic_type,
+            d.content,
+            d.images,
+            d.product_id,
+            d.like_count,
+            d.comment_count,
+            d.share_count,
+            d.create_time,
+            u.nickname as user_nickname,
+            u.avatar_name as user_avatar,
+            u.is_vip as user_is_vip,
+            u.is_agent as user_is_agent,
+            COALESCE((SELECT COUNT(*) FROM dynamic_like WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_liked,
+            COALESCE((SELECT COUNT(*) FROM dynamic_comment WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_collected
+        FROM user_dynamic d
+        LEFT JOIN sys_user u ON d.user_id = u.id
+        WHERE d.user_id IN (
+            SELECT following_id FROM user_follow 
+            WHERE follower_id = #{userId} AND status = 1
+        )
+        ORDER BY d.create_time DESC
+    </select>
+
+    <!-- 查询用户个人动态 -->
+    <select id="selectUserDynamicList" resultMap="UserDynamicDTOMap">
+        SELECT 
+            d.id,
+            d.user_id,
+            d.dynamic_type,
+            d.content,
+            d.images,
+            d.product_id,
+            d.like_count,
+            d.comment_count,
+            d.share_count,
+            d.create_time,
+            u.nickname as user_nickname,
+            u.avatar_name as user_avatar,
+            u.is_vip as user_is_vip,
+            u.is_agent as user_is_agent,
+            (SELECT COUNT(*) FROM dynamic_like WHERE dynamic_id = d.id AND user_id = #{viewerUserId}) > 0 as is_liked,
+            (SELECT COUNT(*) FROM dynamic_comment WHERE dynamic_id = d.id AND user_id = #{viewerUserId}) > 0 as is_collected
+        FROM user_dynamic d
+        LEFT JOIN sys_user u ON d.user_id = u.id
+        WHERE d.user_id = #{userId}
+        ORDER BY d.create_time DESC
+    </select>
+
+    <!-- 查询动态详情 -->
+    <select id="selectDynamicDetail" resultMap="UserDynamicDTOMap">
+        SELECT 
+            d.id,
+            d.user_id,
+            d.dynamic_type,
+            d.content,
+            d.images,
+            d.product_id,
+            d.like_count,
+            d.comment_count,
+            d.share_count,
+            d.create_time,
+            u.nickname as user_nickname,
+            u.avatar_name as user_avatar,
+            u.is_vip as user_is_vip,
+            u.is_agent as user_is_agent,
+            COALESCE((SELECT COUNT(*) FROM dynamic_like WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_liked,
+            COALESCE((SELECT COUNT(*) FROM dynamic_comment WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_collected
+        FROM user_dynamic d
+        LEFT JOIN sys_user u ON d.user_id = u.id
+        WHERE d.id = #{dynamicId}
+    </select>
+
+    <!-- 分页查询动态列表 -->
+    <select id="selectDynamicList" resultMap="UserDynamicDTOMap">
+        SELECT 
+            d.id,
+            d.user_id,
+            d.dynamic_type,
+            d.content,
+            d.images,
+            d.product_id,
+            d.like_count,
+            d.comment_count,
+            d.share_count,
+            d.create_time,
+            u.nickname as user_nickname,
+            u.avatar_name as user_avatar,
+            u.is_vip as user_is_vip,
+            u.is_agent as user_is_agent,
+            (SELECT COUNT(*) FROM dynamic_like WHERE dynamic_id = d.id AND user_id = #{query.userId}) > 0 as is_liked,
+            (SELECT COUNT(*) FROM dynamic_comment WHERE dynamic_id = d.id AND user_id = #{query.userId}) > 0 as is_collected
+        FROM user_dynamic d
+        LEFT JOIN sys_user u ON d.user_id = u.id
+        WHERE 1=1
+        <if test="query.userId != null">
+            AND d.user_id = #{query.userId}
+        </if>
+        <if test="query.dynamicType != null">
+            AND d.dynamic_type = #{query.dynamicType}
+        </if>
+        <if test="query.productId != null">
+            AND d.product_id = #{query.productId}
+        </if>
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (d.content LIKE CONCAT('%', #{query.keyword}, '%') 
+                 OR u.nickname LIKE CONCAT('%', #{query.keyword}, '%'))
+        </if>
+        <if test="query.startTime != null">
+            AND d.create_time >= #{query.startTime}
+        </if>
+        <if test="query.endTime != null">
+            AND d.create_time &lt;= #{query.endTime}
+        </if>
+        ORDER BY 
+        <choose>
+            <when test="query.sortBy == 'hot'">
+                d.like_count DESC, d.create_time DESC
+            </when>
+            <when test="query.sortBy == 'time'">
+                <choose>
+                    <when test="query.sortOrder == 'asc'">d.create_time ASC</when>
+                    <otherwise>d.create_time DESC</otherwise>
+                </choose>
+            </when>
+            <otherwise>
+                d.create_time DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 查询今日动态列表 -->
+    <select id="selectTodayDynamicList" resultMap="UserDynamicDTOMap">
+        SELECT 
+            d.id,
+            d.user_id,
+            d.dynamic_type,
+            d.content,
+            d.images,
+            d.product_id,
+            d.like_count,
+            d.comment_count,
+            d.share_count,
+            d.create_time,
+            u.nickname as user_nickname,
+            u.avatar_name as user_avatar,
+            u.is_vip as user_is_vip,
+            u.is_agent as user_is_agent,
+            COALESCE((SELECT COUNT(*) FROM dynamic_like WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_liked,
+            COALESCE((SELECT COUNT(*) FROM dynamic_comment WHERE dynamic_id = d.id AND user_id = #{userId}), 0) > 0 as is_collected
+        FROM user_dynamic d
+        LEFT JOIN sys_user u ON d.user_id = u.id
+        WHERE DATE(d.create_time) = CURDATE()
+        ORDER BY d.create_time DESC
+    </select>
+
+
+    <select id="countTodayDynamicByType" resultType="integer">
+        SELECT COUNT(*) FROM user_dynamic
+            WHERE user_id = #{userId}
+            <if test="dynamicType != null">
+            AND dynamic_type = #{dynamicType}
+            </if>
+            AND DATE(create_time) = CURDATE()
+    </select>
+
+    <select id="countTotalDynamicByType" resultType="integer">
+        SELECT COUNT(*) FROM user_dynamic
+        WHERE user_id = #{userId}
+        <if test="dynamicType != null">
+            AND dynamic_type = #{dynamicType}
+        </if>
+    </select>
+</mapper>

@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>仿微信视频播放器 — 演示</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: -apple-system, sans-serif; }
+
+/* 入口：模拟聊天消息中的视频气泡 */
+.entry {
+  width: 200px;
+  border-radius: 8px;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+}
+.entry img { width: 100%; display: block; }
+.entry-mask {
+  position: absolute; inset: 0;
+  background: rgba(0,0,0,0.25);
+  display: flex; align-items: center; justify-content: center;
+}
+.entry-play {
+  width: 48px; height: 48px;
+  border: 2px solid #fff; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+}
+.entry-play::after {
+  content: ''; display: block;
+  width: 0; height: 0;
+  border-left: 14px solid #fff;
+  border-top: 9px solid transparent;
+  border-bottom: 9px solid transparent;
+  margin-left: 3px;
+}
+.entry-duration {
+  position: absolute; bottom: 6px; right: 6px;
+  background: rgba(0,0,0,0.6); color: #fff;
+  font-size: 11px; padding: 2px 6px; border-radius: 4px;
+}
+
+/* ========== 全屏播放器 ========== */
+.player {
+  position: fixed; inset: 0; background: #000;
+  display: none; z-index: 9999;
+}
+.player.active { display: block; }
+
+.player video {
+  width: 100%; height: 100%;
+  object-fit: contain;
+}
+
+/* 顶部返回栏 */
+.top-bar {
+  position: absolute; top: 0; left: 0; right: 0;
+  padding: 52px 16px 16px;
+  z-index: 10;
+  transition: opacity 0.3s ease;
+}
+.back-btn {
+  width: 44px; height: 44px;
+  display: flex; align-items: center;
+  cursor: pointer;
+}
+.back-btn svg { width: 24px; height: 24px; fill: #fff; }
+
+/* 中央播放按钮 */
+.center-play {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10; cursor: pointer;
+}
+.center-play svg { width: 64px; height: 64px; fill: rgba(255,255,255,0.9); filter: drop-shadow(0 2px 8px rgba(0,0,0,0.4)); }
+
+/* 底部控制栏 */
+.bottom-bar {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  height: 56px; display: flex; align-items: center;
+  padding: 0 16px;
+  background: linear-gradient(transparent, rgba(0,0,0,0.7));
+  z-index: 10;
+  transition: opacity 0.3s ease;
+}
+.hidden { opacity: 0; pointer-events: none; }
+
+.play-pause {
+  width: 36px; height: 36px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; flex-shrink: 0;
+}
+.play-pause svg { width: 22px; height: 22px; fill: #fff; }
+
+.time {
+  font-size: 12px; color: #fff;
+  font-variant-numeric: tabular-nums;
+  min-width: 40px; text-align: center; flex-shrink: 0;
+}
+
+/* 进度条 */
+.progress {
+  flex: 1; height: 36px;
+  display: flex; align-items: center;
+  margin: 0 10px; cursor: pointer;
+}
+.progress-track {
+  width: 100%; height: 3px;
+  background: rgba(255,255,255,0.3);
+  border-radius: 2px; position: relative;
+  transition: height 0.15s ease;
+}
+.progress:hover .progress-track,
+.progress.dragging .progress-track { height: 5px; }
+
+.progress-played {
+  height: 100%; background: #fff;
+  border-radius: 2px;
+  position: absolute; top: 0; left: 0;
+}
+.progress-thumb {
+  width: 14px; height: 14px; background: #fff;
+  border-radius: 50%; position: absolute;
+  top: 50%; margin-top: -7px; margin-left: -7px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  opacity: 0; transition: opacity 0.15s ease;
+}
+.progress:hover .progress-thumb,
+.progress.dragging .progress-thumb { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- 入口：模拟聊天消息中的视频封面 -->
+<div class="entry" id="entry" onclick="openPlayer()">
+  <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect fill='%23333' width='400' height='300'/%3E%3Ctext x='200' y='155' text-anchor='middle' fill='%23666' font-size='24'%3E视频封面%3C/text%3E%3C/svg%3E" alt="视频封面">
+  <div class="entry-mask"><div class="entry-play"></div></div>
+  <div class="entry-duration">00:45</div>
+</div>
+
+<!-- 全屏播放器 -->
+<div class="player" id="player">
+  <video id="video"
+    src="https://www.w3schools.com/html/mov_bbb.mp4"
+    playsinline webkit-playsinline x5-video-player-type="h5"
+    @timeupdate @loadedmetadata @play @pause @ended>
+  </video>
+
+  <!-- 顶部返回栏 -->
+  <div class="top-bar" id="topBar">
+    <div class="back-btn" onclick="closePlayer()">
+      <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+    </div>
+  </div>
+
+  <!-- 中央播放按钮 -->
+  <div class="center-play" id="centerPlay" onclick="togglePlay()">
+    <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+  </div>
+
+  <!-- 底部控制栏 -->
+  <div class="bottom-bar" id="bottomBar">
+    <div class="play-pause" onclick="togglePlay()" id="playPauseBtn">
+      <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      <svg id="pauseIcon" viewBox="0 0 24 24" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+    </div>
+    <span class="time" id="currentTime">00:00</span>
+    <div class="progress" id="progress"
+      onmousedown="startDrag(event)" onmousemove="onDrag(event)" onmouseup="endDrag()" onmouseleave="endDrag()"
+      ontouchstart="startDrag(event)" ontouchmove="onDrag(event)" ontouchend="endDrag()">
+      <div class="progress-track">
+        <div class="progress-played" id="progressPlayed" style="width:0%"></div>
+        <div class="progress-thumb" id="progressThumb" style="left:0%"></div>
+      </div>
+    </div>
+    <span class="time" id="duration">00:00</span>
+  </div>
+</div>
+
+<script>
+const player    = document.getElementById('player');
+const video     = document.getElementById('video');
+const topBar    = document.getElementById('topBar');
+const bottomBar = document.getElementById('bottomBar');
+const centerPlay = document.getElementById('centerPlay');
+const playIcon  = document.getElementById('playIcon');
+const pauseIcon = document.getElementById('pauseIcon');
+const progress  = document.getElementById('progress');
+const progressPlayed = document.getElementById('progressPlayed');
+const progressThumb  = document.getElementById('progressThumb');
+const currentTimeEl  = document.getElementById('currentTime');
+const durationEl     = document.getElementById('duration');
+
+let dragging = false;
+let controlsTimer = null;
+
+function fmt(sec) {
+  if (!sec || isNaN(sec) || sec < 0) return '00:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
+}
+
+function openPlayer() {
+  player.classList.add('active');
+  topBar.classList.remove('hidden');
+  bottomBar.classList.remove('hidden');
+  showControls();
+  video.play().catch(() => {});
+}
+
+function closePlayer() {
+  video.pause();
+  player.classList.remove('active');
+  if (controlsTimer) clearTimeout(controlsTimer);
+}
+
+function togglePlay() {
+  if (video.paused) { video.play(); }
+  else { video.pause(); }
+}
+
+function showControls() {
+  topBar.classList.remove('hidden');
+  bottomBar.classList.remove('hidden');
+  resetTimer();
+}
+
+function hideControls() {
+  if (dragging) return;
+  topBar.classList.add('hidden');
+  bottomBar.classList.add('hidden');
+}
+
+function resetTimer() {
+  if (controlsTimer) clearTimeout(controlsTimer);
+  if (!video.paused) {
+    controlsTimer = setTimeout(hideControls, 3000);
+  }
+}
+
+// Video events
+video.addEventListener('play', () => {
+  playIcon.style.display = 'none';
+  pauseIcon.style.display = 'block';
+  centerPlay.style.display = 'none';
+  resetTimer();
+});
+
+video.addEventListener('pause', () => {
+  playIcon.style.display = 'block';
+  pauseIcon.style.display = 'none';
+  centerPlay.style.display = 'block';
+  if (controlsTimer) clearTimeout(controlsTimer);
+  showControls();
+});
+
+video.addEventListener('ended', () => {
+  playIcon.style.display = 'block';
+  pauseIcon.style.display = 'none';
+  centerPlay.style.display = 'block';
+  showControls();
+});
+
+video.addEventListener('loadedmetadata', () => {
+  durationEl.textContent = fmt(video.duration);
+});
+
+video.addEventListener('timeupdate', () => {
+  if (!dragging) {
+    currentTimeEl.textContent = fmt(video.currentTime);
+    const pct = video.duration ? (video.currentTime / video.duration) * 100 : 0;
+    progressPlayed.style.width = pct + '%';
+    progressThumb.style.left = pct + '%';
+  }
+});
+
+// Click on video area toggles controls
+player.addEventListener('click', (e) => {
+  if (e.target === player || e.target === video) {
+    if (topBar.classList.contains('hidden')) {
+      showControls();
+    } else {
+      hideControls();
+    }
+  }
+});
+
+// Progress bar dragging
+function startDrag(e) {
+  dragging = true;
+  progress.classList.add('dragging');
+  if (controlsTimer) clearTimeout(controlsTimer);
+  updateDrag(e);
+}
+
+function onDrag(e) {
+  if (!dragging) return;
+  updateDrag(e);
+}
+
+function endDrag() {
+  if (!dragging) return;
+  dragging = false;
+  progress.classList.remove('dragging');
+  const pct = parseFloat(progressPlayed.style.width) || 0;
+  if (video.duration) {
+    video.currentTime = (pct / 100) * video.duration;
+  }
+  resetTimer();
+}
+
+function updateDrag(e) {
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const rect = progress.querySelector('.progress-track').getBoundingClientRect();
+  let pct = ((clientX - rect.left) / rect.width) * 100;
+  pct = Math.max(0, Math.min(100, pct));
+  progressPlayed.style.width = pct + '%';
+  progressThumb.style.left = pct + '%';
+  currentTimeEl.textContent = fmt((pct / 100) * (video.duration || 0));
+}
+</script>
+</body>
+</html>

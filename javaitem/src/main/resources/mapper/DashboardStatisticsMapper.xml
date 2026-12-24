@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.DashboardStatisticsMapper">
+
+    <!-- ==================================================================
+         口径（2026-09 修正，与 AdminStatisticsMapper 保持一致）：
+         已支付/成交 = deleted=0 AND pay_status IN (1,2,3) AND pay_time IS NOT NULL
+                       AND order_status NOT IN (0,4,15,16)
+         （旧口径 order_status >= 1 会把 4=已取消 计入成交，已修正）
+         ================================================================== -->
+
+    <!-- 统计总销售额（已支付且未取消订单） -->
+    <select id="selectTotalSales" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(total_amount), 0)
+        FROM order_info
+        WHERE deleted = 0
+          AND pay_status IN (1, 2, 3)
+          AND order_status NOT IN (0, 4, 15, 16)
+          AND pay_time IS NOT NULL
+    </select>
+
+    <!-- 统计总订单数量（已支付且未取消订单） -->
+    <select id="selectTotalOrders" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM order_info
+        WHERE deleted = 0
+          AND pay_status IN (1, 2, 3)
+          AND order_status NOT IN (0, 4, 15, 16)
+          AND pay_time IS NOT NULL
+    </select>
+
+    <!-- 统计总用户数量（用户主表 sys_user，含 deleted 逻辑删除标记） -->
+    <select id="selectTotalUsers" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM sys_user
+        WHERE deleted = 0
+    </select>
+
+    <!-- 统计今日销售额 -->
+    <select id="selectTodaySales" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(total_amount), 0)
+        FROM order_info
+        WHERE deleted = 0
+          AND pay_status IN (1, 2, 3)
+          AND order_status NOT IN (0, 4, 15, 16)
+          AND pay_time IS NOT NULL
+          AND pay_time >= #{startTime}
+          AND pay_time &lt; #{endTime}
+    </select>
+
+    <!-- 统计成交新用户数量（首次下单并支付的用户） -->
+    <select id="selectNewTransactedUsers" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT user_id)
+        FROM (
+            SELECT user_id, MIN(pay_time) as first_pay_time
+            FROM order_info
+            WHERE deleted = 0
+              AND pay_status IN (1, 2, 3)
+              AND order_status NOT IN (0, 4, 15, 16)
+              AND pay_time IS NOT NULL
+            GROUP BY user_id
+            HAVING COUNT(*) = 1
+        ) AS new_users
+    </select>
+
+    <!-- 统计访问人数（累计访问人数，所有时间） -->
+    <select id="selectVisitUsers" resultType="java.lang.Long">
+        SELECT COALESCE(COUNT(DISTINCT user_id), 0)
+        FROM user_visit_log
+        WHERE user_id IS NOT NULL
+    </select>
+
+    <!-- 统计访问次数（累计访问次数，所有时间） -->
+    <select id="selectVisitCount" resultType="java.lang.Long">
+        SELECT COALESCE(COUNT(*), 0)
+        FROM user_visit_log
+    </select>
+
+    <select id="selectVisitCountByType" resultType="java.lang.Long">
+        SELECT COALESCE(COUNT(*), 0)
+        FROM user_visit_log
+        WHERE visit_type = #{visitType}
+        <if test="statDate != null">
+            AND visit_date = #{statDate}
+        </if>
+    </select>
+
+    <!-- 统计朋友圈分享次数（累计）：share_log ∪ product_share_record（仅补计未进 share_log 的历史商品分享） -->
+    <select id="selectShareCount" resultType="java.lang.Long">
+        SELECT COALESCE((
+                   SELECT COUNT(*) FROM share_log
+                   WHERE share_target = 'MOMENTS'
+                     AND is_successful = 1
+               ), 0)
+               + COALESCE((
+                   SELECT COUNT(*) FROM product_share_record psr
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM share_log s2
+                       WHERE s2.user_id = psr.user_id
+                         AND s2.share_type = 1
+                         AND s2.target_id = psr.product_id
+                         AND DATE(s2.create_time) = DATE(psr.create_time)
+                   )
+               ), 0)
+    </select>
+
+    <!-- 统计客单价平均值（已支付且未取消订单） -->
+    <select id="selectAvgOrderValue" resultType="java.math.BigDecimal">
+        SELECT COALESCE(AVG(total_amount), 0)
+        FROM order_info
+        WHERE deleted = 0
+          AND pay_status IN (1, 2, 3)
+          AND order_status NOT IN (0, 4, 15, 16)
+          AND pay_time IS NOT NULL
+    </select>
+
+    <!-- 统计自营账户提现金额（账户类型=1；wallet_account 金额以分存储：total_withdraw_cent，返回元） -->
+    <select id="selectSelfWithdrawAmount" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(total_withdraw_cent) / 100.0, 0)
+        FROM wallet_account
+        WHERE account_type = 1
+    </select>
+
+    <!-- 统计自营账户已结算金额（累计，元）
+         口径：已结算金额 = 余额 + 提现中冻结 + 累计已提现
+               （即全部已完成结算入账的金额，含已实际打款部分；与
+                AdminStatisticsMapper.selectSettledPendingAmount 的“余额+冻结”口径同源）。
+
+         为什么不用 transaction_record 的收入流水口径：
+           1) 代码库写入路径只写 1=收入（DouhongPaymentServiceImpl）、2=支出
+              （CommissionServiceImpl / WithdrawalServiceImpl），没有任何路径写
+              transaction_type=3；
+           2) 线上 transaction_record 仅 21 行历史/种子数据，其中 transaction_type=3 的 7 行
+              amount_cent 全为 0（金额只记在 amount 元列），按该口径统计会长期停在种子值、
+              无法反映真实结算；
+           3) wallet_account 是结算写入的实时落库位置，口径与其它管理端统计一致。 -->
+    <select id="selectSelfSettledAmount" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(
+            COALESCE(balance_cent, 0)
+            + COALESCE(frozen_amount_cent, 0)
+            + COALESCE(total_withdraw_cent, 0)
+        ) / 100.0, 0)
+        FROM wallet_account
+        WHERE account_type = 1
+    </select>
+
+    <!-- 统计佣金账户提现金额（账户类型=2；分存储 total_withdraw_cent，返回元） -->
+    <select id="selectCommissionWithdrawAmount" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(total_withdraw_cent) / 100.0, 0)
+        FROM wallet_account
+        WHERE account_type = 2
+    </select>
+
+    <!-- 统计佣金账户已结算金额（累计，元；口径同自营，钱包口径修复见上） -->
+    <select id="selectCommissionSettledAmount" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(
+            COALESCE(balance_cent, 0)
+            + COALESCE(frozen_amount_cent, 0)
+            + COALESCE(total_withdraw_cent, 0)
+        ) / 100.0, 0)
+        FROM wallet_account
+        WHERE account_type = 2
+    </select>
+
+    <!-- 统计订单投诉数量（所有投诉，包括待处理、处理中、已判决） -->
+    <select id="selectComplaintCount" resultType="java.lang.Long">
+        SELECT COALESCE(COUNT(*), 0)
+        FROM order_complaint
+        WHERE status IN (1, 2, 3)
+    </select>
+
+    <!-- 统计判决订单数量（已判决的投诉） -->
+    <select id="selectJudgedComplaintCount" resultType="java.lang.Long">
+        SELECT COALESCE(COUNT(*), 0)
+        FROM order_complaint
+        WHERE status = 3
+    </select>
+
+</mapper>

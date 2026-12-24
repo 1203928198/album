@@ -1,0 +1,424 @@
+{
+  "easycom": {
+    "^u-(.*)": "@/uview-ui/components/u-$1/u-$1.vue",
+    "^uni-(.*)": "@dcloudio/uni-ui/lib/uni-$1/uni-$1.vue"
+  },
+  "pages": [
+    //pages数组中第一项表示应用启动页，参考：https://uniapp.dcloud.io/collocation/pages
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "好友动态",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/account/account",
+      "style": {
+        "navigationBarTitleText": "我的"
+      }
+    },
+    {
+      "path": "pages/message/message",
+      "style": {
+        "navigationBarTitleText": "信箱"
+      }
+    },
+    {
+      "path": "pages/release/release",
+      "style": {
+        "navigationBarTitleText": "发布"
+      }
+    },
+    {
+      "path": "subpages/login/login",
+      "style": {
+        "navigationBarTitleText": "登录"
+      }
+    },
+	{
+	  "path": "subpages/login/tip",
+	  "style": {
+	    "navigationBarTitleText": "登录"
+	  }
+	},
+    {
+      "path": "pages/login/phoneLogincpopy",
+      "style": {
+        "navigationBarTitleText": "本机号码登录",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/friend/friend",
+      "style": {
+        "navigationBarTitleText": "好友",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/addTransfer/addTransfer",
+      "style": {
+        "navigationBarTitleText": "转存"
+      }
+    },
+    {
+      "path": "subpages/dynamicDetails/dynamicDetails",
+      "style": {
+        "navigationBarTitleText": "动态详情",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/user/user",
+      "style": {
+        "navigationBarTitleText": "我的商铺",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/ShoppingCart/ShoppingCart",
+      "style": {
+        "navigationBarTitleText": "购物车",
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white"
+      }
+    },
+    {
+      "path": "subpages/shop/productDetail/productDetail",
+      "style": {
+        "navigationBarTitleText": "商品详情",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mailbox/mailbox",
+      "style": {
+        "navigationBarTitleText": "信箱",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mine/mine",
+      "style": {
+        "navigationBarTitleText": "我的",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/shop/addProduct/addProduct",
+      "style": {
+        "navigationBarTitleText": "商品管理"
+      }
+    },
+    {
+      "path": "subpages/productList/productList",
+      "style": {
+        "navigationBarTitleText": "宝贝"
+      }
+    },
+    {
+      "path": "subpages/login/quickLogin",
+      "style": {
+        "navigationBarTitleText": "手机快捷登录",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/mine/albuminfo/albuminfo",
+      "style": {
+        "navigationBarTitleText": "相册信息",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/mine/moredata/moredata",
+      "style": {
+        "navigationBarTitleText": "更多数据",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/mine/vipmember/vipmember",
+      "style": {
+        "navigationBarTitleText": "vip会员",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/mine/benefitCompare/benefitCompare",
+      "style": {
+        "navigationBarTitleText": "权益对比",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/mine/qrdisplay/qrdisplay",
+      "style": {
+        "navigationBarTitleText": "我的二维码",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/mine/maincertification/maincertification",
+      "style": {
+        "navigationBarTitleText": "店铺主体认证",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/auth/personal",
+      "style": {
+        "navigationBarTitleText": "个人店铺主体认证",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/auth/enterprise",
+      "style": {
+        "navigationBarTitleText": "企业店铺主体认证",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/mine/mywallet/mywallet",
+      "style": {
+        "navigationBarTitleText": "我的钱包",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/mine/recommended/recommended",
+      "style": {
+        "navigationBarTitleText": "推荐返佣"
+      }
+    },
+    {
+      "path": "subpages/mine/recommended/records",
+      "style": {
+        "navigationBarTitleText": "推荐返佣查看全部",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "subpages/friend/myCustomerOrFans",
+      "style": {
+        "navigationBarTitleText": "我的客户/粉丝"
+      }
+    },
+    {
+      "path": "subpages/ShoppingCart/Shop",
+      "style": {
+        "navigationBarTitleText": "店 铺"
+      }
+    },
+    {
+      "path": "subpages/mailbox/pushDynamicMore",
+      "style": {
+        "navigationBarTitleText": "官方通知"
+      }
+    },
+    {
+      "path": "pages/kami/buyCard",
+      "style": {
+        "navigationBarTitleText": "卡密购买"
+      }
+    },
+    {
+      "path": "pages/kami/cardList",
+      "style": {
+        "navigationBarTitleText": "卡密购买"
+      }
+    },
+    {
+      "path": "pages/kami/earnings",
+      "style": {
+        "navigationBarTitleText": "卡密购买收益明细"
+      }
+    },
+
+    {
+      "path": "pages/order/order",
+      "style": {
+        "navigationBarTitleText": "我的订单"
+      }
+    },
+    {
+      "path": "subpages/mailbox/messageDetail",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+
+    {
+      "path": "subpages/mailbox/pushDynamic",
+      "style": {
+        "navigationBarTitleText": "推送动态"
+      }
+    },
+    {
+      "path": "subpages/mine/settings/settings",
+      "style": {
+        "navigationBarTitleText": "我的设置"
+      }
+    },
+    {
+      "path": "pages/mine/address/address-list",
+      "style": {
+        "navigationBarTitleText": "地址列表"
+      }
+    },
+    {
+      "path": "pages/mine/address/edit-address",
+      "style": {
+        "navigationBarTitleText": "地址列表新增修改"
+      }
+    },
+    {
+      "path": "pages/order/ship",
+      "style": {
+        "navigationBarTitleText": "订单发货"
+      }
+    },
+    {
+      "path": "pages/order/others/orderDetail",
+      "style": {
+        "navigationBarTitleText": "订单详情"
+      }
+    },
+    {
+      "path": "pages/order/others/payOrder",
+      "style": {
+        "navigationBarTitleText": "支付页面"
+      }
+    },
+    {
+      "path": "pages/order/others/refundApply",
+      "style": {
+        "navigationBarTitleText": "退款申请"
+      }
+    },
+    {
+      "path": "pages/order/others/logisticsDetail",
+      "style": {
+        "navigationBarTitleText": "物流详情"
+      }
+    },
+    {
+      "path": "pages/order/others/paySuccess",
+      "style": {
+        "navigationBarTitleText": "支付成功"
+      }
+    },
+    {
+      "path": "pages/mine/others/customer-service",
+      "style": {
+        "navigationBarTitleText": "我的客服"
+      }
+    },
+    {
+      "path": "pages/mine/others/material-collect",
+      "style": {
+        "navigationBarTitleText": "素材抓图"
+      }
+    },
+    {
+      "path": "pages/mywallet/recharge",
+      "style": {
+        "navigationBarTitleText": "充值界面",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mywallet/withdraw",
+      "style": {
+        "navigationBarTitleText": "提现界面",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mywallet/incomeExpenseDetail",
+      "style": {
+        "navigationBarTitleText": "收支明细",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mywallet/changeRealName",
+      "style": {
+        "navigationBarTitleText": "更换实名",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mywallet/bankCardList",
+      "style": {
+        "navigationBarTitleText": "银行卡列表",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mywallet/addBankCard",
+      "style": {
+        "navigationBarTitleText": "添加银行卡",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mywallet/recordDetail",
+      "style": {
+        "navigationBarTitleText": "明细详情",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mywallet/serviceAgreement",
+      "style": {
+        "navigationBarTitleText": "支付服务协议",
+        "navigationStyle": "custom"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "uni-app",
+    "navigationBarBackgroundColor": "#45A3FD",
+    "backgroundColor": "#45A3FD"
+  },
+  "uniIdRouter": {},
+  "tabBar": {
+    "selectedColor": "#45A3FD",
+    "list": [
+      {
+        "iconPath": "/static/tabbar/dynamic.png",
+        "selectedIconPath": "/static/tabbar/dynamic_active.png",
+        "pagePath": "pages/index/index",
+        "text": "动态"
+      },
+      {
+        "iconPath": "/static/tabbar/friend.png",
+        "selectedIconPath": "/static/tabbar/friend_active.png",
+        "pagePath": "pages/friend/friend",
+        "text": "好友"
+      },
+      {
+        "iconPath": "/static/tabbar/release.png",
+        "selectedIconPath": "/static/tabbar/release_active.png",
+        "pagePath": "subpages/ShoppingCart/ShoppingCart",
+        "text": "购物车"
+      },
+      {
+        "iconPath": "/static/tabbar/info.png",
+        "selectedIconPath": "/static/tabbar/info_active.png",
+        "pagePath": "pages/mailbox/mailbox",
+        "text": "信箱"
+      },
+      {
+        "iconPath": "/static/tabbar/user.png",
+        "selectedIconPath": "/static/tabbar/user_active.png",
+        "pagePath": "pages/mine/mine",
+        "text": "我的"
+      }
+    ]
+  }
+}

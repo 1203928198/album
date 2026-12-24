@@ -1,0 +1,30 @@
+{
+  "name": "my-shop",
+  "version": "1.0.0",
+  "description": "HT商城 uni-app 小程序项目",
+  "main": "main.js",
+  "scripts": {
+    "serve": "npm run dev:h5",
+    "build": "npm run build:h5",
+    "dev:h5": "cross-env NODE_ENV=development UNI_PLATFORM=h5 vue-cli-service uni-serve",
+    "build:h5": "cross-env NODE_ENV=production UNI_PLATFORM=h5 vue-cli-service uni-build"
+  },
+  "dependencies": {
+    "@dcloudio/uni-ui": "^1.5.7",
+    "dayjs": "^1.11.13",
+    "qrcode": "^1.5.4",
+    "sockjs-client": "^1.6.1",
+    "stompjs": "^2.3.3",
+    "uview-ui": "^2.0.38",
+    "vuex": "^4.1.0"
+  },
+  "devDependencies": {},
+  "keywords": [
+    "uni-app",
+    "uniapp",
+    "小程序",
+    "商城"
+  ],
+  "author": "HT",
+  "license": "MIT"
+}

@@ -1,0 +1,26 @@
+// 新店铺只改变深色头部；白色商品区与原相册共用模板和样式。
+.shop-page.shop-page--storefront {
+  height:calc(100vh - 50px - env(safe-area-inset-bottom));
+  background:#fff;
+  // 上滑/触底回弹时露出的是滚动容器底色，深色只留在头部。
+  .scroll-view-container { background:#fff; }
+  // scroll-view 的内部容器不会给商品区分配剩余高度；显式撑满视口，空列表也能铺到底。
+  .storefront-scroll-content {
+    min-height:calc(100vh - 50px - env(safe-area-inset-bottom));
+    display:flex;
+    flex-direction:column;
+    background:#fff;
+  }
+  // 头部向白卡下方延伸一个圆角高度，保持白卡顶部两角的深色衬底。
+  .storefront-header { flex-shrink:0; padding-bottom:100rpx; margin-bottom:-40rpx; }
+  .shop-content { flex:1 0 auto; box-sizing:border-box; padding-bottom:calc(160rpx + env(safe-area-inset-bottom)); }
+  .float-buttons, .mall-fixed-bottombar { animation:storefront-products-in 180ms ease-out; }
+  .storefront-card-top { padding:16rpx 0 20rpx; }
+  .storefront-search { display:flex; align-items:center; gap:12rpx; border:1rpx solid #e6eaf0; border-radius:35rpx; padding:4rpx 20rpx; background:#f5f7fa; color:#929ba8; font-size:26rpx; min-height:62rpx; }
+  .storefront-search>text { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .storefront-camera { display:flex; align-items:center; justify-content:center; min-width:64rpx; min-height:64rpx; }
+  .float-buttons, .mall-fixed-bottombar { bottom:calc(50px + 24rpx + env(safe-area-inset-bottom)); }
+  .mall-fixed-bottombar--two { bottom:calc(50px + env(safe-area-inset-bottom)); padding-bottom:0; }
+}
+@keyframes storefront-products-in { from { opacity:0; } to { opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .shop-page.shop-page--storefront { .float-buttons, .mall-fixed-bottombar { animation:none; } } }

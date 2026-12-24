@@ -1,0 +1,223 @@
+{
+    "name" : "6哥潮牌",
+    "appid" : "__UNI__16FC044",
+    "description" : "",
+    "versionName" : "1.0.6",
+    "versionCode" : 139,
+    "transformPx" : false,
+    "sassImplementationName" : "dart-sass",
+    /* 5+App特有相关 */
+    "app-plus" : {
+        "usingComponents" : true,
+        "nvueStyleCompiler" : "uni-app",
+        "compilerVersion" : 3,
+        "splashscreen" : {
+            "alwaysShowBeforeRender" : false,
+            "waiting" : false,
+            "autoclose" : false,
+            "delay" : 0
+        },
+        "pullToRefresh" : {
+            "support" : false
+        },
+        /* 模块配置 */
+        "modules" : {
+            "VideoPlayer" : {},
+            "Payment" : {},
+            "OAuth" : {},
+            "SQLite" : {},
+            "Webview-x5" : {},
+            "Barcode" : {},
+            "Camera" : {},
+            "Gallery" : {},
+            "Share" : {}
+        },
+        /* 应用发布信息 */
+        "distribute" : {
+            /* android打包配置 */
+            "android" : {
+                "permissions" : [
+                    "<uses-feature android:name=\"android.hardware.camera\"/>",
+                    "<uses-feature android:name=\"android.hardware.camera.autofocus\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.CAMERA\"/>",
+                    "<uses-permission android:name=\"android.permission.CHANGE_NETWORK_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.CHANGE_WIFI_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.FLASHLIGHT\"/>",
+                    "<uses-permission android:name=\"android.permission.GET_ACCOUNTS\"/>",
+                    "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+                    "<uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\"/>",
+                    "<uses-permission android:name=\"android.permission.MOUNT_UNMOUNT_FILESYSTEMS\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_LOGS\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_MEDIA_VIDEO\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_MEDIA_VISUAL_USER_SELECTED\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_PHONE_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
+                    "<uses-permission android:name=\"android.permission.WAKE_LOCK\"/>",
+                    "<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\"/>",
+                    "<uses-permission android:name=\"android.permission.WRITE_SETTINGS\"/>",
+                    "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
+                    "<uses-permission android:name=\"android.permission.RECEIVE_USER_PRESENT\"/>",
+                    "<uses-permission android:name=\"android.permission.RECEIVE_BOOT_COMPLETED\"/>"
+                ],
+                "plugins" : {
+                    "auto-share" : {}
+                },
+                "packagename" : "com.vvweiyun.album"
+            },
+            /* ios打包配置 */
+            "ios" : {
+                "dSYMs" : false,
+                "bundleidentifier" : "com.vvweiyun.album",
+                "deploymentTarget" : "15.0",
+                "privacyDescription" : {
+                    "NSCameraUsageDescription" : "用于拍摄商品、头像、动态及身份认证所需的照片或视频",
+                    "NSPhotoLibraryUsageDescription" : "用于选择商品、头像、动态及身份认证所需的照片或视频",
+                    "NSPhotoLibraryAddUsageDescription" : "用于将商品图片、分享海报及视频保存到系统相册",
+                    "NSMicrophoneUsageDescription" : "用于在聊天中录制并发送语音消息"
+                },
+                "capabilities" : {
+                    "entitlements" : {
+                        "com.apple.developer.associated-domains" : [
+                            "applinks:static-mp-b9d93f07-e997-4746-9950-b839b09275e4.next.bspapp.com",
+                            "applinks:1.wwyxc.xyz"
+                        ]
+                    }
+                }
+            },
+            /* SDK配置 */
+            "sdkConfigs" : {
+                "payment" : {
+                    "appleiap" : {},
+                    "alipay" : {
+                        "__platform__" : [ "ios", "android" ]
+                    },
+                    "weixin" : {
+                        "__platform__" : [ "ios", "android" ],
+                        "appid" : "wx55fb9c47999e1571",
+                        "UniversalLinks" : "https://1.wwyxc.xyz/uni-universallinks/__UNI__16FC044/"
+                    }
+                },
+                "oauth" : {
+                    "weixin" : {
+                        "appid" : "wx55fb9c47999e1571",
+                        "appsecret" : "61994cce9da144dd9c5832d745427bf8",
+                        "UniversalLinks" : "https://1.wwyxc.xyz/uni-universallinks/__UNI__16FC044/"
+                    }
+                },
+                "share" : {
+                    "weixin" : {
+                        "appid" : "wx55fb9c47999e1571",
+                        "UniversalLinks" : "https://1.wwyxc.xyz/uni-universallinks/__UNI__16FC044/"
+                    }
+                }
+            },
+            "icons" : {
+                "android" : {
+                    "hdpi" : "unpackage/res/icons/72x72.png",
+                    "xhdpi" : "unpackage/res/icons/96x96.png",
+                    "xxhdpi" : "unpackage/res/icons/144x144.png",
+                    "xxxhdpi" : "unpackage/res/icons/192x192.png"
+                },
+                "ios" : {
+                    "appstore" : "unpackage/res/icons/1024x1024.png",
+                    "ipad" : {
+                        "app" : "unpackage/res/icons/76x76.png",
+                        "app@2x" : "unpackage/res/icons/152x152.png",
+                        "notification" : "unpackage/res/icons/20x20.png",
+                        "notification@2x" : "unpackage/res/icons/40x40.png",
+                        "proapp@2x" : "unpackage/res/icons/167x167.png",
+                        "settings" : "unpackage/res/icons/29x29.png",
+                        "settings@2x" : "unpackage/res/icons/58x58.png",
+                        "spotlight" : "unpackage/res/icons/40x40.png",
+                        "spotlight@2x" : "unpackage/res/icons/80x80.png"
+                    },
+                    "iphone" : {
+                        "app@2x" : "unpackage/res/icons/120x120.png",
+                        "app@3x" : "unpackage/res/icons/180x180.png",
+                        "notification@2x" : "unpackage/res/icons/40x40.png",
+                        "notification@3x" : "unpackage/res/icons/60x60.png",
+                        "settings@2x" : "unpackage/res/icons/58x58.png",
+                        "settings@3x" : "unpackage/res/icons/87x87.png",
+                        "spotlight@2x" : "unpackage/res/icons/80x80.png",
+                        "spotlight@3x" : "unpackage/res/icons/120x120.png"
+                    }
+                }
+            }
+        },
+        "safearea" : {
+            "bottom" : {
+                "offset" : "none"
+            }
+        },
+        "nativePlugins" : {
+            "auto-share" : {
+                "__plugin_info__" : {
+                    "name" : "auto-share",
+                    "description" : "Android 无障碍自动分享到微信朋友圈原生插件",
+                    "platforms" : "Android",
+                    "url" : "",
+                    "android_package_name" : "",
+                    "ios_bundle_id" : "",
+                    "isCloud" : false,
+                    "bought" : -1,
+                    "pid" : "",
+                    "parameters" : {}
+                }
+            }
+        }
+    },
+    /* 快应用特有相关 */
+    "quickapp" : {},
+    /* 小程序特有相关 */
+    "mp-weixin" : {
+        "appid" : "wxb8285f5b15969d7b",
+        "setting" : {
+            "minified" : true,
+            "sourceMap" : false,
+            "urlCheck" : false,
+            "es6" : true
+        },
+        "uniStatistics" : {
+            "enable" : false
+        },
+        // "plugins" : {
+        //     "ocr-plugin" : {
+        //         "version" : "3.1.1",
+        //         "provider" : "wx4418e3e031e551be"
+        //     }
+        // },
+        // "usingComponents" : {
+        //     "ocr-navigator" : "plugin://ocr-plugin/ocr-navigator"
+        // },
+        // "usingComponents" : true,
+        // 移除 lazyCodeLoading 避免基础库3.12报错
+        "optimization" : {
+            "subPackages" : true,
+            "treeShaking" : true
+        },
+        "permission" : {}
+    },
+    "mp-alipay" : {
+        "usingComponents" : true
+    },
+    "mp-baidu" : {
+        "usingComponents" : true
+    },
+    "mp-toutiao" : {
+        "usingComponents" : true
+    },
+    "h5" : {
+        "title" : "微微云相册",
+        "router" : {
+            "mode" : "history",
+            "base" : "/"
+        }
+    },
+    "vueVersion" : "2",
+    "_spaceID" : "mp-b9d93f07-e997-4746-9950-b839b09275e4"
+}

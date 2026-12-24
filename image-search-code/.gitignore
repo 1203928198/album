@@ -1,0 +1,10 @@
+data/models/*
+!data/models/.gitkeep
+
+# genter的本地文件
+dev
+.env.local
+docker-compose.local.yml
+# Python 编译缓存（不应入库）
+__pycache__/
+*.pyc

@@ -1,0 +1,629 @@
+<template>
+  <view class="page" :style="{ width: sw + 'px', height: sh + 'px' }">
+    <video
+      id="vpVideo"
+      ref="vpVideo"
+      class="vp-video"
+      :src="videoUrl"
+      :style="{ width: sw + 'px', height: sh + 'px' }"
+      object-fit="contain"
+      :autoplay="true"
+      :controls="false"
+      :show-center-play-btn="false"
+      :show-play-btn="false"
+      :enable-progress-gesture="false"
+      @timeupdate="onTimeUpdate"
+      @play="onPlay"
+      @pause="onPause"
+      @ended="onEnded"
+      @error="onError"
+    ></video>
+
+    <!-- 全屏透明点击层：点击切换播放/暂停 -->
+    <view class="tap-layer" @click="onCenterClick" :style="{ width: sw + 'px', height: sh + 'px' }"></view>
+
+    <!-- 控制层：布局对齐微信全屏播放器 -->
+    <view class="controls-layer" :style="{ width: sw + 'px', height: sh + 'px' }">
+      <!-- 顶部关闭按钮区域：整个顶部条都可点返回 -->
+      <view class="top-bar" :style="{ paddingTop: statusBarHeight + 'px' }" @click="onCloseClick">
+        <view class="close-btn">
+          <text class="close-icon">&#215;</text>
+        </view>
+      </view>
+
+      <view class="bottom" :style="bottomStyle">
+        <!-- 第一行：播放/暂停 + 00:00 / 00:34 + 倍速 -->
+        <view class="ctrl-row" :style="rowStyle">
+          <view class="mini-btn" @click="onCenterClick">
+            <view v-if="playing" class="mini-pause">
+              <view class="mini-bar"></view>
+              <view class="mini-bar"></view>
+            </view>
+            <text v-else class="mini-play">&#9654;</text>
+          </view>
+          <text class="time-text">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</text>
+          <view class="spacer"></view>
+          <view class="rate-btn" @click="toggleRatePanel">
+            <text class="rate-btn-text">倍速</text>
+          </view>
+        </view>
+
+        <!-- 第二行：整宽进度条，可拖动 -->
+        <view class="progress-row" :style="rowStyle">
+          <view class="progress-track-wrap" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd">
+            <view class="progress-track" :style="{ width: trackW + 'px' }">
+              <view class="track-bg"></view>
+              <view class="track-played" :style="playedStyle"></view>
+              <view class="track-dot" :style="dotStyle"></view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 第三行：右下圆形操作按钮（分享 / 下载） -->
+        <view class="action-row" :style="{ paddingRight: pad + 'px' }">
+          <view class="action-circle" @click="onShare">
+            <text class="action-glyph action-glyph--share">&#8599;</text>
+          </view>
+          <view class="action-circle" @click="onDownload">
+            <text class="action-glyph">&#8595;</text>
+            <view class="action-base"></view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 倍速面板 -->
+    <view v-if="showRatePanel" class="rate-panel" :style="{ bottom: ratePanelBottom }">
+      <view v-for="item in rateOptions" :key="item" class="rate-item" @click="chooseRate(item)">
+        <text :class="item === rate ? 'rate-text rate-text--active' : 'rate-text'">{{ formatRate(item) }}</text>
+      </view>
+    </view>
+
+    <!-- 中央播放按钮：仅暂停时显示（微信样式，播放时不遮挡画面） -->
+    <view v-if="!playing" class="center" @click="onCenterClick" :style="centerStyle">
+      <text class="tri-text">&#9654;</text>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      videoUrl: '',
+      posterUrl: '',
+      playing: false,
+      currentTime: 0,
+      duration: 0,
+      playedRatio: 0,
+      dragging: false,
+      dragRatio: 0,
+      sw: 375,
+      sh: 667,
+      // 控制条左右留白（px），进度条拖动换算与样式共用同一个值
+      pad: 16,
+      safeBottom: 0,
+      statusBarHeight: 0,
+      // 倍速：微信支持的倍率区间，与 ctx.playbackRate 的白名单一致
+      rate: 1,
+      rateOptions: [0.5, 0.8, 1, 1.25, 1.5],
+      showRatePanel: false
+    };
+  },
+  computed: {
+    ratio() {
+      return this.sw / 750;
+    },
+    btnSize() {
+      return Math.floor(116 * this.ratio);
+    },
+    // 进度条整体宽度 = 屏宽 - 两侧留白，和 .progress-row 的 padding 严格对应
+    trackW() {
+      return Math.max(120, this.sw - this.pad * 2);
+    },
+    rowStyle() {
+      return { paddingLeft: this.pad + 'px', paddingRight: this.pad + 'px' };
+    },
+    // 倍速面板挂在控制条上方
+    ratePanelBottom() {
+      const base = 24 + (this.safeBottom > 0 ? this.safeBottom : 0);
+      return (base + 112) + 'px';
+    },
+    centerStyle() {
+      const left = Math.floor((this.sw - this.btnSize) / 2);
+      const top = Math.floor((this.sh - this.btnSize) / 2);
+      return {
+        left: left + 'px',
+        top: top + 'px',
+        width: this.btnSize + 'px',
+        height: this.btnSize + 'px'
+      };
+    },
+    bottomStyle() {
+      const extra = this.safeBottom > 0 ? this.safeBottom : 0;
+      return { bottom: (24 + extra) + 'px' };
+    },
+    playedPx() {
+      const r = this.dragging ? this.dragRatio : this.playedRatio;
+      return Math.floor(r * this.trackW);
+    },
+    playedStyle() {
+      return { width: this.playedPx + 'px' };
+    },
+    dotStyle() {
+      return { left: this.playedPx + 'px' };
+    }
+  },
+  onLoad(options) {
+    this.videoUrl = decodeURIComponent(options.url || '');
+    this.posterUrl = decodeURIComponent(options.poster || '');
+    const sys = uni.getSystemInfoSync();
+    this.sw = sys.screenWidth || 375;
+    this.sh = sys.screenHeight || 667;
+    this.safeBottom = sys.safeAreaInsets ? (sys.safeAreaInsets.bottom || 0) : 0;
+    this.statusBarHeight = sys.statusBarHeight || 0;
+  },
+  onBackPress() {
+    try { uni.createVideoContext('vpVideo', this).stop(); } catch (e) {}
+    return false;
+  },
+  onUnload() {},
+  methods: {
+    goBack() {
+      try { uni.createVideoContext('vpVideo', this).stop(); } catch (e) {}
+      uni.navigateBack({ delta: 1 });
+    },
+
+    onCloseClick() {
+      this.goBack();
+    },
+
+    onCenterClick() {
+      if (this.showRatePanel) {
+        this.showRatePanel = false;
+        return;
+      }
+      try {
+        const ctx = uni.createVideoContext('vpVideo', this);
+        if (this.playing) ctx.pause();
+        else ctx.play();
+      } catch (e) {}
+    },
+
+    toggleRatePanel() {
+      this.showRatePanel = !this.showRatePanel;
+    },
+
+    chooseRate(item) {
+      this.rate = item;
+      this.showRatePanel = false;
+      if (!this.applyRate()) {
+        uni.showToast({ title: '当前版本不支持倍速', icon: 'none' });
+      }
+    },
+
+    // 倍率只在播放中生效；暂停/拖动/重播后可能被重置，所以播放时再兜一次
+    applyRate() {
+      try {
+        const ctx = uni.createVideoContext('vpVideo', this);
+        if (typeof ctx.playbackRate === 'function') {
+          ctx.playbackRate(this.rate);
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+
+    formatRate(item) {
+      return (item === 1 ? '1.0' : String(item)) + 'x';
+    },
+
+    onDownload() {
+      if (!this.videoUrl) {
+        uni.showToast({ title: '视频地址无效', icon: 'none' });
+        return;
+      }
+      uni.showLoading({ title: '下载中...' });
+      uni.downloadFile({
+        url: this.videoUrl,
+        success: (res) => {
+          if (res.statusCode === 200 && res.tempFilePath) {
+            uni.saveVideoToPhotosAlbum({
+              filePath: res.tempFilePath,
+              success: () => {
+                uni.hideLoading();
+                uni.showToast({ title: '已保存到相册' });
+              },
+              fail: (err) => {
+                uni.hideLoading();
+                const errMsg = (err && err.errMsg) || '';
+                // 相册权限被拒后必须去设置页重新打开，否则一直静默失败
+                if (errMsg.indexOf('auth') !== -1 || errMsg.indexOf('permission') !== -1) {
+                  uni.showModal({
+                    title: '无法保存到相册',
+                    content: '请在系统设置中允许访问相册后重试',
+                    showCancel: false,
+                    confirmText: '知道了'
+                  });
+                  return;
+                }
+                uni.showToast({ title: '保存失败', icon: 'none' });
+              }
+            });
+          } else {
+            uni.hideLoading();
+            uni.showToast({ title: '下载失败', icon: 'none' });
+          }
+        },
+        fail: (err) => {
+          uni.hideLoading();
+          console.error('[视频下载] 下载失败:', err);
+          uni.showToast({ title: '下载失败', icon: 'none' });
+        }
+      });
+    },
+
+    onShare() {
+      if (!this.videoUrl) {
+        uni.showToast({ title: '视频地址无效', icon: 'none' });
+        return;
+      }
+      // 微信 SDK 的视频分享要求带缩略图，imageUrl 传空串会直接失败，
+      // 没有封面时干脆不传该字段（由 SDK 用默认缩略图）。
+      const videoShare = {
+        provider: 'weixin',
+        scene: 'WXSceneSession',
+        type: 4,
+        href: this.videoUrl,
+        title: '视频',
+        summary: '来自聊天的视频',
+        mediaUrl: this.videoUrl,
+        fail: (err) => {
+          console.warn('[视频分享] 视频分享失败，降级为链接分享:', err);
+          this.shareAsLink();
+        }
+      };
+      if (this.posterUrl) videoShare.imageUrl = this.posterUrl;
+      uni.share(videoShare);
+    },
+
+    // 视频媒体分享失败时降级成普通网页链接分享
+    shareAsLink() {
+      const linkShare = {
+        provider: 'weixin',
+        scene: 'WXSceneSession',
+        href: this.videoUrl,
+        title: '视频',
+        summary: '来自聊天的视频',
+        fail: () => {
+          uni.setClipboardData({
+            data: this.videoUrl,
+            success: () => {
+              uni.showToast({ title: '分享失败，链接已复制', icon: 'none' });
+            }
+          });
+        }
+      };
+      if (this.posterUrl) linkShare.imageUrl = this.posterUrl;
+      uni.share(linkShare);
+    },
+
+    onTimeUpdate(e) {
+      let ct = null, dur = null;
+      if (e && e.detail) {
+        ct = Number(e.detail.currentTime);
+        dur = Number(e.detail.duration);
+      }
+      if (isNaN(ct) && e) ct = Number(e.currentTime);
+      if (isNaN(dur) && e) dur = Number(e.duration);
+      if (!isNaN(ct)) this.currentTime = ct;
+      if (!isNaN(dur) && dur > 0) this.duration = dur;
+      if (!this.dragging && this.duration > 0) {
+        this.playedRatio = Math.min(1, Math.max(0, this.currentTime / this.duration));
+      }
+    },
+
+    onPlay() {
+      this.playing = true;
+      this.applyRate();
+    },
+    onPause() {
+      this.playing = false;
+    },
+    onEnded() {
+      this.playing = false;
+      this.currentTime = 0;
+      this.playedRatio = 0;
+      // 播完回到首帧，而不是停在最后一帧
+      try { uni.createVideoContext('vpVideo', this).seek(0); } catch (e) {}
+    },
+    onError(e) {
+      uni.showToast({ title: '视频加载失败', icon: 'none' });
+      setTimeout(() => this.goBack(), 1500);
+    },
+
+    onTouchStart(e) {
+      this.dragging = true;
+      this.updateDrag(e);
+    },
+    onTouchMove(e) {
+      if (!this.dragging) return;
+      this.updateDrag(e);
+    },
+    onTouchEnd(e) {
+      this.dragging = false;
+      this.playedRatio = this.dragRatio;
+      if (this.duration > 0) {
+        const time = this.duration * this.dragRatio;
+        this.currentTime = time;
+        try { uni.createVideoContext('vpVideo', this).seek(time); } catch (err) {}
+      }
+    },
+    updateDrag(e) {
+      let touch = null;
+      if (e.touches && e.touches.length > 0) touch = e.touches[0];
+      else if (e.changedTouches && e.changedTouches.length > 0) touch = e.changedTouches[0];
+      if (!touch) return;
+      const trackLeft = this.pad;
+      let x = touch.pageX - trackLeft;
+      x = Math.max(0, Math.min(x, this.trackW));
+      this.dragRatio = x / this.trackW;
+      if (this.duration > 0) {
+        this.currentTime = this.duration * this.dragRatio;
+      }
+    },
+
+    formatTime(sec) {
+      const t = Math.max(0, Math.floor(Number(sec) || 0));
+      const m = Math.floor(t / 60);
+      const s = t % 60;
+      return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    }
+  }
+};
+</script>
+
+<style scoped>
+.page {
+  position: relative;
+  background-color: #000;
+}
+
+/* video 组件：撑满页面，去除默认边距 */
+.vp-video {
+  margin: 0;
+  padding: 0;
+}
+
+/* 全屏透明点击层：在 video 之上 */
+.tap-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* 控制层容器：在 tap-layer 之上 */
+.controls-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* 顶部条：整条可点返回，padding-top 由状态栏高度动态给 */
+.top-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  padding-left: 16px;
+  padding-bottom: 10px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  background-color: rgba(0, 0, 0, 0.4);
+  align-items: center;
+  justify-content: center;
+}
+
+/* 白色 X 关闭按钮 */
+.close-icon {
+  font-size: 22px;
+  line-height: 22px;
+  color: #fff;
+}
+
+/* 中央播放按钮（仅暂停时显示） */
+.center {
+  position: absolute;
+  border-radius: 29px;
+  background-color: rgba(0, 0, 0, 0.42);
+  align-items: center;
+  justify-content: center;
+}
+
+.tri-text {
+  color: #fff;
+  font-size: 26px;
+  margin-left: 3px;
+}
+
+/* ==================== 底部控制条 ==================== */
+.bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+/* 第一行：播放/暂停 + 时间 + 倍速 */
+.ctrl-row {
+  flex-direction: row;
+  align-items: center;
+  height: 30px;
+}
+
+.mini-btn {
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+}
+
+.mini-pause {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.mini-bar {
+  width: 3px;
+  height: 12px;
+  margin-left: 1.5px;
+  margin-right: 1.5px;
+  border-radius: 1.5px;
+  background-color: #fff;
+}
+
+.mini-play {
+  color: #fff;
+  font-size: 14px;
+  margin-left: 2px;
+}
+
+.time-text {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #fff;
+  lines: 1;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.rate-btn {
+  padding-left: 8px;
+  padding-right: 2px;
+  height: 24px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.rate-btn-text {
+  font-size: 13px;
+  color: #fff;
+}
+
+/* 第二行：进度条 */
+.progress-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.progress-track-wrap {
+  flex: 1;
+  height: 26px;
+  justify-content: center;
+  align-items: center;
+}
+
+.progress-track {
+  position: relative;
+  height: 2px;
+}
+
+.track-bg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  height: 2px;
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+.track-played {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 2px;
+  background-color: #fff;
+}
+
+.track-dot {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  margin-left: -4.5px;
+  border-radius: 4.5px;
+  background-color: #fff;
+}
+
+/* 倍速面板 */
+.rate-panel {
+  position: absolute;
+  right: 16px;
+  width: 66px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  border-radius: 8px;
+  background-color: rgba(0, 0, 0, 0.75);
+}
+
+.rate-item {
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+}
+
+.rate-text {
+  font-size: 13px;
+  color: #fff;
+}
+
+.rate-text--active {
+  color: #07c160;
+}
+
+/* ==================== 右下圆形操作区 ==================== */
+.action-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.action-circle {
+  width: 34px;
+  height: 34px;
+  margin-left: 14px;
+  border-radius: 17px;
+  background-color: rgba(255, 255, 255, 0.18);
+  align-items: center;
+  justify-content: center;
+}
+
+.action-glyph {
+  color: #fff;
+  font-size: 18px;
+  line-height: 18px;
+}
+
+.action-glyph--share {
+  font-size: 19px;
+}
+
+.action-base {
+  width: 11px;
+  height: 1.5px;
+  margin-top: 1px;
+  border-radius: 1px;
+  background-color: #fff;
+}
+</style>

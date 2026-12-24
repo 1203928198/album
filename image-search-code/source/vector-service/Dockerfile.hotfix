@@ -1,0 +1,9 @@
+ARG BASE_IMAGE=booss/vector-service:20260726-qdrant-race-fix-v2
+FROM ${BASE_IMAGE}
+
+# 先用仓库源码**整目录替换** /app/app：本镜像族的 BASE_IMAGE 是从运行中容器叠出来的，
+# 只 COPY 不删除会把 BASE 里那些只存在于容器的旧文件留在 /app/app 里（Docker COPY 是
+# 合并而不是替换），下次重建就会出现"代码看着更新了、跑的还是旧文件"的假象。
+# 因此这里显式删干净再放仓库版本 —— /app/app 之外的依赖、模型、/app 下其它文件不受影响。
+RUN rm -rf /app/app
+COPY app /app/app

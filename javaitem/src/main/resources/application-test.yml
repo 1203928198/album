@@ -1,0 +1,158 @@
+spring:
+  # 数据库配置
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/ht_db?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:yefei}
+    hikari:
+      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:10}
+      minimum-idle: ${SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE:1}
+      connection-timeout: ${SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT:5000}
+      idle-timeout: ${SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT:60000}
+      max-lifetime: ${SPRING_DATASOURCE_HIKARI_MAX_LIFETIME:600000}
+  # RabbitMQ配置（必须挂在 spring 下，spring.rabbitmq.* 才生效）
+  rabbitmq:
+    host: 1.92.71.59
+    port: 5672
+    username: newadmin
+    password: newadmin
+    virtual-host: /
+    connection-timeout: 5000  # 连接超时时间
+    listener:
+      simple:
+        concurrency: 5
+        max-concurrency: 10
+        prefetch: 10
+
+# Elasticsearch 连接配置（uris / 账号 / 密码 / 超时）与功能开关
+# （enabled / product-enabled / category-enabled / mysql-fallback-enabled）
+# 均已迁至数据库 system_config 分组 17，由 EsCollectEnvironmentPostProcessor 启动时注入；
+# 管理入口：管理后台「系统设置 → ES采集配置」（连接类修改后需重启，开关类保存即生效）。
+
+  # Redis配置
+  redis:
+    host: localhost
+    port: 6379
+    password:
+    database: 0
+    timeout: 10000ms
+    lettuce:
+      pool:
+        max-active: 20
+        max-idle: 10
+        min-idle: 5
+        max-wait: 1000
+
+# 应用配置
+server:
+  port: 9999
+
+# 日志配置
+logging:
+  level:
+    com.example: DEBUG
+    org.springframework: INFO
+
+image-search:
+  base-url: ${IMAGE_SEARCH_BASE_URL:http://1.100xc.top}
+  search-products-path: ${IMAGE_SEARCH_PRODUCTS_PATH:/search/products}
+  search-embeddings-path: ${IMAGE_SEARCH_EMBEDDINGS_PATH:/search/embeddings}
+  top-k-images: 200
+  top-k-products-max: 500
+  canonical-enabled: ${IMAGE_SEARCH_CANONICAL_ENABLED:false}
+  sync-task-publish-enabled: ${IMAGE_SEARCH_SYNC_TASK_PUBLISH_ENABLED:true}
+  product-rebuild-task-enabled: ${IMAGE_SEARCH_PRODUCT_REBUILD_TASK_ENABLED:false}
+  product-rebuild-worker-enabled: ${IMAGE_SEARCH_PRODUCT_REBUILD_WORKER_ENABLED:false}
+  product-rebuild-batch-size: ${IMAGE_SEARCH_PRODUCT_REBUILD_BATCH_SIZE:50}
+  product-rebuild-max-retries: ${IMAGE_SEARCH_PRODUCT_REBUILD_MAX_RETRIES:8}
+  product-rebuild-lease-seconds: ${IMAGE_SEARCH_PRODUCT_REBUILD_LEASE_SECONDS:300}
+  product-rebuild-poll-delay-ms: ${IMAGE_SEARCH_PRODUCT_REBUILD_POLL_DELAY_MS:5000}
+  management-token: ${IMAGE_SEARCH_MANAGEMENT_TOKEN:}
+  association-batch-size: 300
+  association-embedding-batch-size: ${IMAGE_SEARCH_ASSOCIATION_EMBEDDING_BATCH_SIZE:100}
+  association-owner-batch-size: ${IMAGE_SEARCH_ASSOCIATION_OWNER_BATCH_SIZE:500}
+  association-query-row-limit: ${IMAGE_SEARCH_ASSOCIATION_QUERY_ROW_LIMIT:2000}
+  association-request-row-limit: ${IMAGE_SEARCH_ASSOCIATION_REQUEST_ROW_LIMIT:10000}
+  association-target-product-max: ${IMAGE_SEARCH_ASSOCIATION_TARGET_PRODUCT_MAX:500}
+  search-candidate-max: 500
+
+# 微信配置
+wx:
+  appid: ${WX_APPID:wxb8285f5b15969d7b}
+  app-secret: ${WX_APP_SECRET:5e4e7c149f42480461858f1e1afece96}
+  login-url: https://api.weixin.qq.com/sns/jscode2session
+  # 微信服务号配置
+  service-appid: ${WX_SERVICE_APPID:wx12486a773c64f878}
+  service-app-secret: ${WX_SERVICE_APP_SECRET:1f6068295387a19fe23e8acda53302aa}
+  # 微信网站应用扫码登录配置
+  web-appid: ${WX_WEB_APPID:wx6b793b07a009c2b7}
+  web-app-secret: ${WX_WEB_APP_SECRET:e114e25974636aa2313a78eac47acd81}
+  # 寰俊鏀粯閰嶇疆
+  pay:
+    app-id: ${WX_PAY_APP_ID:wx52fa0d9cefab96cd}
+    mch-id: ${WX_PAY_MCH_ID:1724546424}
+    mch-key: ${WX_PAY_MCH_KEY:5Y9uI2oP7sD8fG3hJ6kL1zX4cV2bN0m1}
+    notify-url: https://ultraistic-friarly-inocencia.ngrok-free.dev/api/platform-pay/notify/wechat
+    # V3妯″紡闇€瑕佷互涓嬮厤缃紙鍙€夛級
+    # api-v3-key: ${WX_PAY_API_V3_KEY:}
+    # cert-serial-no: ${WX_PAY_CERT_SERIAL_NO:}
+    # private-key-path: ${WX_PAY_PRIVATE_KEY_PATH:}
+    # private-cert-path: ${WX_PAY_PRIVATE_CERT_PATH:}
+
+# 寰俊灏忕▼搴忛厤缃?
+wechat:
+  miniapp:
+    app-id: ${WECHAT_APP_ID:wx52fa0d9cefab96cd}  # 灏忕▼搴廰ppId
+    app-secret: ${WECHAT_APP_SECRET:adacdacf83b96941777be3e0bba0ad43}  # 灏忕▼搴廰ppSecret
+    server-token: ${WECHAT_SERVER_TOKEN:}
+    encoding-aes-key: ${WECHAT_ENCODING_AES_KEY:}
+    access-token-refresh-seconds: 7000  # access_token鍒锋柊闂撮殧
+    qr-code-width: 430  # 灏忕▼搴忕爜瀹藉害
+    default-page-path: pages/index/index  # 榛樿椤甸潰
+    follow-page-path: pages/index/index  # 鍏虫敞椤甸潰
+    is-hyaline: true  # 閫忔槑鑳屾櫙
+    qr-code-type: unlimited  # 灏忕▼搴忕爜绫诲瀷
+    env-version: release    # 寮€鍙?trial  涓婄嚎  release
+  # 璁㈤槄娑堟伅妯℃澘ID锛堥渶鍦ㄥ井淇″叕浼楀钩鍙扮敵璇峰悗濉叆锛?
+  message:
+    template:
+      shipping: uNNzDdSOtAdcgQR5PTM07xFGOfncbqhUg9DP3mph7p0    # 涓嬪崟鎴愬姛鎻愰啋锛堝疄鐗╄鍗曪級
+      membership:     # 浼氬憳寮€閫氭ā鏉縄D
+      new-product:    # 涓婃柊閫氱煡妯℃澘ID锛堝湪寰俊鍚庡彴鐢宠鍚庡～鍏ワ級
+      # 鏉冪泭璁㈠崟锛堜細鍛?浠ｇ悊鍟嗭級浣跨敤铏氭嫙鍙戣揣API锛坲pload_shipping_info锛夛紝鏃犻渶妯℃澘ID
+  sms:
+    enabled: true  # 鏄惁鍚敤寰俊鐭俊鏈嶅姟
+    test-mode: true  # 鏄惁鍚敤娴嬭瘯妯″紡锛堟祴璇曟ā寮忎笅涓嶇湡瀹炲彂閫佺煭淇★級
+    test-code: "123456"  # 娴嬭瘯妯″紡涓嬬殑鍥哄畾楠岃瘉鐮?
+
+    # ===== 浠ヤ笅鏄寮忕幆澧冮渶瑕佺殑閰嶇疆 =====
+    secret-id: ""  # 鐭俊骞冲彴 SecretId锛堝湪鐭俊骞冲彴鑾峰彇锛?
+    secret-key: ""  # 鐭俊骞冲彴 SecretKey锛堝湪鐭俊骞冲彴鑾峰彇锛?
+    sdk-app-id: ""  # 鐭俊搴旂敤ID锛�DK AppID锛?
+    template-id: ""  # 鐭俊妯℃澘ID锛堟ā鏉垮鏍搁€氳繃鍚庡～鍐欙級
+    sign-name: ""  # 鐭俊绛惧悕锛堢鍚嶅鏍搁€氳繃鍚庡～鍐欙級
+    # ===== 浠ヤ笅閰嶇疆涓€鑸笉闇€瑕佷慨鏀?=====
+    endpoint: "sms.tencentcloudapi.com"  # API绔偣
+    region: "ap-guangzhou"  # 鍖哄煙
+    # ===== 楠岃瘉鐮侀厤缃?=====
+    code-expire-minutes: 5  # 楠岃瘉鐮佹湁鏁堟湡锛堝垎閽燂級
+    code-length: 6  # 楠岃瘉鐮侀暱搴?
+    # ===== 棰戠巼闄愬埗閰嶇疆 =====
+    rate-limit-per-minute: 1  # 棰戠巼闄愬埗锛氭瘡鍒嗛挓
+    rate-limit-per-hour: 5   # 棰戠巼闄愬埗锛氭瘡灏忔椂
+    rate-limit-per-day: 10   # 棰戠巼闄愬埗锛氭瘡澶?
+mer:
+  debug: true
+  proMode: sandbox
+  productId: PAYUN
+  sysId: 6666000169961295  # 纭繚杩欎釜閰嶇疆瀛樺湪
+  rsaPrivateKey: MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC1Vzvy293GNCWWrvHvttIp8jKUtNmUZvIFGKxLdPOLUUZSLK2bZBQ5oJKOCnspLPoU/AiOvhs5QftW6Hy6QYi02ps5lymmmYsI9CsRIre+k3G2u3yYalZHPrXBhX7cZaAS6UaCiTDHNaghR7JwP57dFwGZ/QbtMPFxwT5GHvZpaBNzHxEOv7ztmudJaMS7gyA7p+7f6UdHTTe/lImsTJX4o517kWf030Mus6UHSBSONwa3eFN7uRd2pKAysJ8B+bOgzrHAv1KB/nQwOdjDZYy0PTGpwYM20BdKJOObj3NtprvVmFgHrsBN0jzJhXoJnxQIBmAFWN9LWBGYWEhsFDWjAgMBAAECggEAKMZEpIbrhvWSvh74J35kIypiVS2U/tlm8d5qX00ctebAeRmyr44BPjPswCN7Lfb/BFjnU7FLTcSYTyJXaUnzAzdkT769jshXitvcEy5LQn7EwuHFUkAWxk5DcBAkRkpTg+0P/an7Xc+izljgtnyXq/7QTV+nfw3SPFHHPt0Xavuqdfw7Z/l1O2IpgRQBjP22udanE8AvFwNA742cE6t3LStKsCJdHp1bQ7LVzelH9rDw8nfgCtQacYjztBOWpkYG5Csf1/uU4iQKLjsAGaUQoHxV0FlyJGGUS/7RziFL76nhN9GQcT8Vp+V1b1uBGyGAt2t7OEmmB+78f9QvsBGhAQKBgQDvVGFx4uLZQDBGvV21Cy3jL5uKEjqo/X9IgXsIPxc4A5zA8gY2w/cOv1FvqJSbZR8xheHUTAenicveCFvmVGyP8dqkK8V2XTXJu2HO4G04SRrtqJEYDwWfPQoU0hvFJbAVpbf2L/lY033piVqqMF4oT8/vylQyNxfAcmkfMTjg6wKBgQDB+NJxyn4nakzM9tKXCZIL/sB+wDbEzK6qQpJ+WMlUom4gKSSsT0zupiys4RRg+oTwGLI/w8XqIQtBhacWvBAbcgucHuxLXeNp7jjMGVw3ahMlfJ2c8qLZGdYwrm+dTxbgh2KZ8QLVtMkdPjSITEh/cEmSWp747zIQZ4VEZVyQKQKBgGwcvQw6RumG8ofyITOYgjkfl26uv2r5YJc7Tn2yKmX2U8hhTGdO7Prvd/UtvTvZWVcAuLwzQD3xpHN/aSxKNORth6wjzcajYpnnmM5gWVZUx+JWBH1Ow+ZkJ3qyUzMizEFrJAgFMelrWHS3xIoe4Vnqe+9BgflRI9yeklgx3xTTAoGACQb1dEpCOL9ft6I9Br5xR5Ghj8SOR/ZmopHak3q6U/ADRAfmJwbBw9GD/r+y3RiLm0jq8sC/sze6eGAp+IrkDQLvu2JNCOzjqohlqEn92q5bGcGE7Er2fTgQmc9kbmPB4s0qL5Ph1+RD/9JnS3iRXyzwn5kMEPXA1LacoyQ8fJECgYB2C6GsALGtTdNEeHoLQdWPSbq3PWv4FzaSQYQ5ER1Wtrb93hqxjJnDkCUbLcU60SK862i2kG9RrI+mcKtAsFXHNShie0juAYCCVSuRMaeqwQd2GWKuJw6GNyIWAlKcCEIOFLyeY76xRIt6A+OngS8Pnaxofx8ryI0s/3oiCtDrsg==
+  rsaPublicKey: MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmEumIvJ0ADEPdMZw+h/8HB8SWDyFEb9KZWVAfGCrqGjR6gQVbSDRU/BZHUg0GcTQF8PmQe39oiKiBd4xIC0bB0ubWuC3b2nGjVR1Pxa5dUNBd0JYB7e53NoKalJwWlitKs8sbs2PJ1kfIl6io9lVebBMSFjpDcz2C6QeqftF5M7TRuFY5K0PMtUj9z2eafTcZ7YXYwvjS5Y9ce2SShtAO7I5LkwcurSMk8c1jB1+6PdaHljzKcCn00doXZWIAq7babb9b1ffvJW1usmkbL25YBrTeA10i0pbPHD5hfiZWyyEFhaQciINiRTK/LbYBB1CeV84EVH3VNKqW9i7i4hz+QIDAQAB
+  callbackBaseUrl: ${MER_CALLBACK_BASE_URL:https://q.100xc.top/api}
+
+# Canal binlog 增量同步开关：feature.canal.enabled 已迁至数据库 system_config 分组 17
+# （键名 es_collect_enabled，管理入口：管理后台「系统设置 → ES采集配置」），
+# 由 EsCollectEnvironmentPostProcessor 启动时注入。
+# 注意：该开关控制 ProductCanalHandler / ProductCategoryCanalHandler 的 Bean 注册，修改后需重启 Java。
+# 原 feature.canal 下的连接参数为历史占位，与顶层 canal.* 重复且无任何读取点，已移除。

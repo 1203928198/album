@@ -1,0 +1,6 @@
+FROM booss/vector-service:20260724-121720
+COPY wheelhouse/cryptography-44.0.1-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl /tmp/wheels/
+COPY wheelhouse/cffi-1.17.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl /tmp/wheels/
+COPY wheelhouse/pycparser-2.22-py3-none-any.whl /tmp/wheels/
+COPY wheelhouse/greenlet-3.1.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl /tmp/wheels/
+RUN pip install --no-index --find-links=/tmp/wheels cryptography==44.0.1 greenlet==3.1.1 && rm -rf /tmp/wheels

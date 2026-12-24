@@ -1,0 +1,32 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
+ENV PIP_NO_CACHE_DIR=1
+
+ENV HF_HOME=/data/hf-cache
+ENV TRANSFORMERS_CACHE=/data/hf-cache
+
+WORKDIR /app
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt /app/requirements.txt
+COPY wheelhouse /wheels
+
+RUN python -m pip install --no-index --find-links=/wheels \
+      torch==2.2.2+cpu torchvision==0.17.2+cpu \
+  && python -m pip install --no-index --find-links=/wheels \
+      -r /app/requirements.txt \
+  && rm -rf /wheels
+
+COPY app /app/app
+
+EXPOSE 8000
+
+CMD ["python", "-m", "app.main"]

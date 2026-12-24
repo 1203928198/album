@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.inbox.mapper.InboxMapper">
+
+    <!-- 获取用户信箱统计信息 -->
+    <!-- audience 为可选参数：仅当显式传入时才把它加到官方公告(item_type=4)的未读计数上，
+         不传时 SQL 与改动前逐字一致（不按受众过滤），兼容老客户端。 -->
+    <select id="getUserInboxStats" resultType="java.util.HashMap">
+        SELECT 
+            IFNULL(COUNT(*), 0) as totalCount,
+            IFNULL(SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END), 0) as unreadCount,
+            IFNULL(SUM(CASE WHEN is_read = 0 AND item_type = 1 THEN 1 ELSE 0 END), 0) as systemUnreadCount,
+            IFNULL(SUM(CASE WHEN is_read = 0 AND item_type = 2 THEN 1 ELSE 0 END), 0) as orderUnreadCount,
+            IFNULL(SUM(CASE WHEN is_read = 0 AND item_type = 3 THEN 1 ELSE 0 END), 0) as chatUnreadCount,
+            IFNULL(SUM(CASE WHEN is_read = 0 AND item_type = 4
+                <if test="audience != null">AND audience = #{audience}</if>
+                THEN 1 ELSE 0 END), 0) as announcementUnreadCount
+        FROM inbox_item 
+        WHERE user_id = #{userId}
+        AND (expire_time IS NULL OR expire_time > NOW())
+    </select>
+
+    <!-- 批量标记已读 -->
+    <update id="batchMarkAsRead">
+        UPDATE inbox_item 
+        SET is_read = 1, read_time = NOW()
+        WHERE user_id = #{userId} 
+        AND id IN 
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <!-- 清理过期消息 -->
+    <delete id="cleanExpiredItems">
+        DELETE FROM inbox_item 
+        WHERE expire_time IS NOT NULL 
+        AND expire_time &lt; NOW()
+    </delete>
+
+</mapper>

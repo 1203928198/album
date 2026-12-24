@@ -1,0 +1,17 @@
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.doc.mapper.SysDocMapper">
+
+    <!-- 批量插入文档：多值INSERT，比 saveBatch 逐条INSERT 快数倍 -->
+    <insert id="insertBatchSomeColumn">
+        INSERT INTO sys_doc
+        (owner_user_id, source_type, storage_type, local_key, cos_key, oss_key,
+         original_name, mime_type, ext, size_bytes, sha256, phash, status, deleted, create_time, update_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.ownerUserId}, #{item.sourceType}, #{item.storageType}, #{item.localKey}, #{item.cosKey}, #{item.ossKey},
+             #{item.originalName}, #{item.mimeType}, #{item.ext}, #{item.sizeBytes}, #{item.sha256}, #{item.phash},
+             #{item.status}, 0, NOW(), NOW())
+        </foreach>
+    </insert>
+
+</mapper>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.membership.mapper.CardPackageMapper">
+
+    <!-- 获取启用的套餐列表 -->
+    <select id="selectEnabledPlans" resultType="com.example.ht.membership.dto.MembershipPlanDTO">
+        SELECT 
+            id,
+            package_name as packageName,
+            package_desc as packageDesc,
+            price,
+            duration_days as durationDays,
+            benefits,
+            status,
+            create_time as createTime,
+            update_time as updateTime
+        FROM card_package 
+        WHERE status = 1
+        ORDER BY price ASC
+    </select>
+
+    <!-- 根据价格范围查询套餐 -->
+    <select id="selectPlansByPriceRange" resultType="com.example.ht.membership.dto.MembershipPlanDTO">
+        SELECT 
+            id,
+            package_name as packageName,
+            package_desc as packageDesc,
+            price,
+            duration_days as durationDays,
+            benefits,
+            status,
+            create_time as createTime,
+            update_time as updateTime
+        FROM card_package 
+        WHERE status = 1
+        <if test="min != null">
+            AND price >= #{min}
+        </if>
+        <if test="max != null">
+            AND price &lt;= #{max}
+        </if>
+        ORDER BY price ASC
+    </select>
+
+    <!-- 获取套餐详情 -->
+    <select id="selectPlanDetail" resultType="com.example.ht.membership.dto.MembershipPlanDTO">
+        SELECT 
+            id,
+            package_name as packageName,
+            package_desc as packageDesc,
+            price,
+            duration_days as durationDays,
+            benefits,
+            status,
+            create_time as createTime,
+            update_time as updateTime
+        FROM card_package 
+        WHERE id = #{id}
+    </select>
+
+</mapper>

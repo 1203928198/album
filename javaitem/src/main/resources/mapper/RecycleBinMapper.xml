@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.storage.mapper.RecycleBinMapper">
+
+    <!-- 批量写入回收站（多值 INSERT，替代逐条 insert） -->
+    <insert id="insertBatch">
+        INSERT INTO storage_recycle_bin
+        (user_id, doc_id, file_name, size_bytes, thumbnail, expire_time, create_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.userId}, #{item.docId}, #{item.fileName}, #{item.sizeBytes},
+             #{item.thumbnail}, #{item.expireTime}, NOW())
+        </foreach>
+    </insert>
+
+</mapper>

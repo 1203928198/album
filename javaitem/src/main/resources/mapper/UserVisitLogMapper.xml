@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.UserVisitLogMapper">
+
+    <!-- 获取指定日期的访问人数（UV） -->
+    <select id="selectVisitUserCount" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT user_id)
+        FROM user_visit_log
+        WHERE visit_date = #{statDate}
+          AND user_id IS NOT NULL
+    </select>
+
+    <!-- 获取指定日期的访问次数（PV） -->
+    <select id="selectVisitCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM user_visit_log
+        WHERE visit_date = #{statDate}
+    </select>
+
+    <!-- 获取总访问人数（所有时间） -->
+    <select id="selectTotalVisitUserCount" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT user_id)
+        FROM user_visit_log
+        WHERE user_id IS NOT NULL
+    </select>
+
+    <!-- 获取总访问次数（所有时间） -->
+    <select id="selectTotalVisitCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM user_visit_log
+    </select>
+
+    <select id="selectVisitCountByTypeAndTarget" resultType="java.lang.Long">
+        SELECT COALESCE(COUNT(*), 0)
+        FROM user_visit_log
+        WHERE visit_type = #{visitType}
+        <if test="targetId != null">
+            AND target_id = #{targetId}
+        </if>
+        <if test="statDate != null">
+            AND visit_date = #{statDate}
+        </if>
+    </select>
+
+    <!-- 批量插入访问明细（削峰填谷，MQ 批量消费一次落一批，避免逐条 insert 放大写） -->
+    <insert id="batchInsert">
+        INSERT INTO user_visit_log
+            (user_id, visit_type, target_id, page_url, referrer_url, device_type,
+             ip_address, user_agent, visit_date, create_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.userId}, #{item.visitType}, #{item.targetId}, #{item.pageUrl},
+             #{item.referrerUrl}, #{item.deviceType}, #{item.ipAddress},
+             #{item.userAgent}, #{item.visitDate}, NOW())
+        </foreach>
+    </insert>
+
+    <!-- 按保留周期分批清理过期访问明细（3.2 热表瘦身） -->
+    <delete id="deleteExpired">
+        DELETE FROM user_visit_log
+        WHERE visit_date &lt; #{cutoff}
+        LIMIT #{limit}
+    </delete>
+
+</mapper>

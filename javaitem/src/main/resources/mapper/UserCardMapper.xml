@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.membership.mapper.UserCardMapper">
+
+    <!-- 查询用户会员状态 -->
+    <select id="selectUserMembershipStatus" resultType="com.example.ht.membership.dto.UserMembershipDTO">
+        SELECT
+            #{userId} AS userId,
+            CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END AS isVip,
+            CASE
+                WHEN COUNT(*) = 0 THEN '普通用户'
+                WHEN MAX(cp.level) = 3 THEN '至尊会员'
+                WHEN MAX(cp.level) = 2 THEN '黄金会员'
+                WHEN MAX(cp.level) = 1 THEN '白银会员'
+                ELSE '普通会员'
+            END AS memberLevel,
+            MAX(uc.end_time) AS expireTime,
+            COUNT(*) AS totalPurchases
+        FROM user_card uc
+        LEFT JOIN card_package cp ON uc.package_id = cp.id
+        WHERE uc.user_id = #{userId}
+        AND uc.status = 1
+        AND (uc.end_time IS NULL OR uc.end_time > NOW())
+    </select>
+
+    <!-- 分页查询用户卡密列表 -->
+    <select id="selectUserCards" resultType="com.example.ht.membership.dto.MembershipCardDTO">
+        SELECT
+            uc.id,
+            uc.package_id AS packageId,
+            cp.package_name AS packageName,
+            uc.card_no AS cardNo,
+            uc.card_password AS password,
+            uc.start_time AS startTime,
+            uc.end_time AS endTime,
+            uc.status
+        FROM user_card uc
+        LEFT JOIN card_package cp ON uc.package_id = cp.id
+        WHERE uc.user_id = #{userId}
+        <if test="status != null">
+            AND uc.status = #{status}
+        </if>
+        ORDER BY uc.create_time DESC
+    </select>
+
+    <!-- 根据卡号和密码查询卡密 -->
+    <select id="selectByCardNoAndPassword" resultType="com.example.ht.entity.UserCard">
+        SELECT * FROM user_card
+        WHERE card_no = #{cardNo}
+        AND card_password = #{cardPassword}
+        LIMIT 1
+    </select>
+
+    <!-- 激活卡密 -->
+    <update id="activateCard">
+        UPDATE user_card
+        SET status = 1,
+            user_id = #{userId},
+            start_time = #{start},
+            end_time = #{end},
+            update_time = NOW()
+        WHERE id = #{id}
+        AND status = 0
+    </update>
+
+    <!-- 查询用户当前激活的会员卡 -->
+    <select id="selectUserActiveCard" resultType="com.example.ht.membership.dto.MembershipCardDTO">
+        SELECT
+            uc.id,
+            uc.package_id AS packageId,
+            cp.package_name AS packageName,
+            uc.card_no AS cardNo,
+            uc.card_password AS password,
+            uc.start_time AS startTime,
+            uc.end_time AS endTime,
+            uc.status
+        FROM user_card uc
+        LEFT JOIN card_package cp ON uc.package_id = cp.id
+        WHERE uc.user_id = #{userId}
+        AND uc.status = 1
+        AND (uc.end_time IS NULL OR uc.end_time > NOW())
+        ORDER BY uc.end_time DESC
+        LIMIT 1
+    </select>
+
+    <!-- 查询即将过期的会员卡（30天内） -->
+    <select id="selectExpiringSoonCards" resultType="com.example.ht.membership.dto.MembershipCardDTO">
+        SELECT
+            uc.id,
+            uc.package_id AS packageId,
+            cp.package_name AS packageName,
+            uc.card_no AS cardNo,
+            uc.card_password AS password,
+            uc.start_time AS startTime,
+            uc.end_time AS endTime,
+            uc.status
+        FROM user_card uc
+        LEFT JOIN card_package cp ON uc.package_id = cp.id
+        WHERE uc.user_id = #{userId}
+        AND uc.status = 1
+        <![CDATA[
+        AND uc.end_time > NOW()
+        AND uc.end_time <= DATE_ADD(NOW(), INTERVAL 30 DAY)
+        ]]>
+        ORDER BY uc.end_time ASC
+    </select>
+
+    <!-- 自动过期已到期的卡密 -->
+    <update id="autoExpireCards">
+        UPDATE user_card
+        SET status = 2,
+            update_time = NOW()
+        WHERE status = 1
+        <![CDATA[
+        AND end_time IS NOT NULL
+        AND end_time < NOW()
+        ]]>
+    </update>
+
+</mapper>

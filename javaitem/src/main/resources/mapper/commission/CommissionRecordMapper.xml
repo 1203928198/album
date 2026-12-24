@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.commission.mapper.CommissionRecordMapper">
+
+    <!-- 分页查询用户佣金记录（带用户信息） -->
+    <select id="selectEarningsPage" resultType="java.util.HashMap">
+        SELECT
+            cr.id,
+            cr.user_id,
+            cr.source_user_id,
+            cr.order_no,
+            (cr.source_type + 0) AS source_type,
+            cr.source_id,
+            (cr.commission_type + 0) AS commission_type,
+            (cr.commission_level + 0) AS commission_level,
+            cr.base_amount,
+            cr.commission_rate,
+            cr.commission_amount,
+            (cr.status + 0) AS status,
+            cr.settle_time,
+            cr.create_time,
+            u.nickname AS source_user_nickname,
+            u.avatar_name AS source_user_avatar
+        FROM commission_record cr
+        LEFT JOIN sys_user u ON cr.source_user_id = u.id
+        WHERE cr.user_id = #{userId}
+        <if test="commissionType != null and commissionType != ''">
+            AND cr.commission_type = #{commissionType}
+        </if>
+        <if test="sourceType != null">
+            AND cr.source_type = #{sourceType}
+        </if>
+        <if test="sourceTypes != null and sourceTypes.size() > 0">
+            AND cr.source_type IN
+            <foreach collection="sourceTypes" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+        <if test="status != null">
+            AND cr.status = #{status}
+        </if>
+        <if test="startTime != null">
+            AND cr.create_time &gt;= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND cr.create_time &lt;= #{endTime}
+        </if>
+        ORDER BY cr.create_time DESC
+    </select>
+
+    <!-- 查询代理商卡密相关收益（source_type = 5, 6, 7） -->
+    <select id="selectAgentCardEarningsPage" resultType="java.util.HashMap">
+        SELECT
+            cr.id,
+            cr.user_id,
+            cr.source_user_id,
+            cr.order_no,
+            (cr.source_type + 0) AS source_type,
+            cr.source_id,
+            (cr.commission_type + 0) AS commission_type,
+            (cr.commission_level + 0) AS commission_level,
+            cr.base_amount,
+            cr.commission_rate,
+            cr.commission_amount,
+            (cr.status + 0) AS status,
+            cr.settle_time,
+            cr.create_time,
+            u.nickname AS source_user_nickname,
+            u.avatar_name AS source_user_avatar
+        FROM commission_record cr
+        LEFT JOIN sys_user u ON cr.source_user_id = u.id
+        WHERE cr.user_id = #{userId}
+        AND cr.source_type IN
+        <foreach collection="sourceTypes" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+        <if test="status != null and status>0">
+            AND cr.status = #{status}
+        </if>
+        <if test="startTime != null">
+            AND cr.create_time &gt;= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND cr.create_time &lt;= #{endTime}
+        </if>
+        ORDER BY cr.create_time DESC
+    </select>
+
+    <!-- 统计代理商卡密相关收益总额 -->
+    <select id="sumAgentCardEarnings" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(commission_amount), 0)
+        FROM commission_record
+        WHERE user_id = #{userId}
+        AND source_type IN
+        <foreach collection="sourceTypes" item="item" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+        <if test="startTime != null">
+            AND create_time &gt;= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND create_time &lt;= #{endTime}
+        </if>
+    </select>
+
+</mapper>
+

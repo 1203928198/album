@@ -1,0 +1,58 @@
+{
+  "properties": {
+    "catalogVersion": {
+      "type": "integer"
+    },
+    "galleryImageCount": {
+      "type": "integer"
+    },
+    "galleryVideoCount": {
+      "type": "integer"
+    },
+    "detailImageCount": {
+      "type": "integer"
+    },
+    "detailVideoCount": {
+      "type": "integer"
+    },
+    "catalogName": {
+      "type": "wildcard"
+    },
+    "catalogDescription": {
+      "type": "wildcard"
+    },
+    "hasPriceText": {
+      "type": "boolean"
+    },
+    "hasDescription": {
+      "type": "boolean"
+    },
+    "searchCode": {
+      "type": "keyword"
+    },
+    "viewer": {
+      "type": "keyword"
+    },
+    "catalogCategoryIds": {
+      "type": "keyword"
+    },
+    "catalogSourceIds": {
+      "type": "keyword"
+    },
+    "catalogSourceUserIds": {
+      "type": "keyword"
+    },
+    "viewerUserIds": {
+      "type": "long"
+    },
+    "catalogSortName": {
+      "type": "keyword"
+    },
+    "catalogProductCode": {
+      "type": "wildcard"
+    },
+    "catalogBarcode": {
+      "type": "wildcard"
+    }
+  }
+}

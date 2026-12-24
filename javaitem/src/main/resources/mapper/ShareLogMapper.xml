@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.ShareLogMapper">
+
+    <!-- 获取指定日期的分享次数 -->
+    <select id="selectShareCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM share_log
+        WHERE share_date = #{statDate}
+          AND is_successful = 1
+    </select>
+
+    <!-- 获取指定日期的朋友圈分享次数 -->
+    <select id="selectMomentsShareCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM share_log
+        WHERE share_date = #{statDate}
+          AND share_target = 'MOMENTS'
+          AND is_successful = 1
+    </select>
+
+    <!-- 获取总分享次数（所有时间） -->
+    <select id="selectTotalShareCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM share_log
+        WHERE is_successful = 1
+    </select>
+
+    <!-- 获取总朋友圈分享次数（所有时间） -->
+    <select id="selectTotalMomentsShareCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM share_log
+        WHERE share_target = 'MOMENTS'
+          AND is_successful = 1
+    </select>
+
+    <!-- 获取指定日期的分享人数 -->
+    <select id="selectShareUserCount" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT user_id)
+        FROM share_log
+        WHERE share_date = #{statDate}
+          AND is_successful = 1
+    </select>
+
+</mapper>

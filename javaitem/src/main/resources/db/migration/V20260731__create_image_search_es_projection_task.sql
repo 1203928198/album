@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS image_search_es_projection_task (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    task_key VARCHAR(128) NOT NULL,
+    index_id BIGINT NOT NULL,
+    operation VARCHAR(16) NOT NULL DEFAULT 'UPSERT',
+    status TINYINT NOT NULL DEFAULT 0,
+    event_version BIGINT NOT NULL DEFAULT 0,
+    claimed_version BIGINT NULL,
+    lease_token VARCHAR(64) NULL,
+    lease_until DATETIME NULL,
+    retry_count INT NOT NULL DEFAULT 0,
+    next_retry_time DATETIME NULL,
+    last_error VARCHAR(500) NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_es_projection_task_key (task_key),
+    KEY idx_es_projection_poll (status, next_retry_time, lease_until, id),
+    KEY idx_es_projection_lease (lease_token, status),
+    KEY idx_es_projection_retention (status, update_time),
+    KEY idx_es_projection_index (index_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

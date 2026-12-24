@@ -1,0 +1,35 @@
+# 根目录 .ignore 中原有的本地排除项（按 Git 语法转换）
+/output/
+/AGENTS.md
+/.idea/
+/.tmp-ssh/
+/.tmp-upload/
+/.workbuddy/
+/.workbuddy-ai/
+
+# 本地临时目录、运行期生成文件与敏感数据
+/tmp_javac_out/
+/tmp/
+**/.git_backup/
+/uploads/
+/apk证书/
+.es_sync_progress.txt
+/es_sync_progress.txt
+.env
+.env.local
+.env.*.local
+*.log
+*.log.*
+*.pid
+*.seed
+
+# IDE / 操作系统
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.OperationLogMapper">
+
+    <!-- 清理过期日志 -->
+    <delete id="deleteExpiredLogs">
+        DELETE FROM operation_log
+        WHERE log_type = #{logType}
+          AND create_time &lt; DATE_SUB(NOW(), INTERVAL #{days} DAY)
+          AND deleted = 0
+    </delete>
+
+</mapper>

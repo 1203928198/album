@@ -1,0 +1,637 @@
+.timeline-locator {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 10020;
+}
+
+.timeline-locator__mask {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	background: rgba(20, 23, 29, .48);
+}
+
+.timeline-locator__panel {
+	position: absolute;
+	left: 0;
+	right: 0;
+	/* 兜底几何用 rpx（基准=视口宽）：分享返回时视口高度瞬变，vh 兜底会跟着
+	   跳动；rpx 在视口高瞬变期间渲染稳定（open 后很快被实测 rpx 精锁覆盖，
+	   这里只是 style 丢失时的灾备回退值，按 375 宽机型 82vh 换算） */
+	top: 304rpx;
+	height: 1384rpx;
+	overflow: hidden;
+	background: #fff;
+	border-radius: 28rpx 28rpx 0 0;
+}
+
+.timeline-locator__handle {
+	width: 64rpx;
+	height: 7rpx;
+	margin: 14rpx auto 2rpx;
+	border-radius: 8rpx;
+	background: #d9dde3;
+}
+
+.timeline-locator__header {
+	height: 76rpx;
+	padding: 0 28rpx;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.timeline-locator__shop {
+	max-width: 440rpx;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10rpx;
+}
+
+.timeline-locator__avatar {
+	width: 34rpx;
+	height: 34rpx;
+	flex: 0 0 34rpx;
+	border-radius: 50%;
+	background: #f2f3f5;
+}
+
+.timeline-locator__shop-name {
+	overflow: hidden;
+	color: #525862;
+	font-size: 23rpx;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.timeline-locator__scroll {
+	/* 相对面板（高度已在打开时锁成 px）计算，不再依赖 vh：
+	   微信分享面板开合导致视口高度变化时，列表区域高度保持不变 */
+	height: calc(100% - 99rpx);
+	box-sizing: border-box;
+}
+
+.timeline-locator__group {
+	padding: 20rpx 0 0;
+}
+
+.timeline-locator__date {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	height: 72rpx;
+	padding: 0 28rpx;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	box-sizing: border-box;
+	background: #fff;
+	color: #202328;
+}
+
+.timeline-locator__date-main,
+.timeline-locator__date-actions,
+.timeline-locator__date-action {
+	display: flex;
+	align-items: center;
+}
+
+.timeline-locator__date-main {
+	gap: 2rpx;
+}
+
+.timeline-locator__date-actions {
+	gap: 10rpx;
+}
+
+.timeline-locator__date-action {
+	width: 54rpx;
+	height: 54rpx;
+	padding: 0;
+	justify-content: center;
+	box-sizing: border-box;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	line-height: 54rpx;
+}
+
+.timeline-locator__date-action::after {
+	border: 0;
+}
+
+.timeline-locator__date-action:active {
+	background: #f4f5f6;
+}
+
+.timeline-locator__date-label {
+	font-size: 30rpx;
+	font-weight: 600;
+	line-height: 40rpx;
+}
+
+.timeline-locator__item {
+	position: relative;
+	min-height: 170rpx;
+	padding: 17rpx 28rpx 13rpx 110rpx;
+	display: flex;
+	align-items: flex-start;
+	gap: 18rpx;
+	box-sizing: border-box;
+	background: #fff;
+	transition: background-color .12s ease;
+}
+
+.timeline-locator__item:active {
+	background: #f6f7f8;
+}
+
+.timeline-locator__item--selected,
+.timeline-locator__item--selected:active {
+	background: #eef3fb;
+}
+
+.timeline-locator__media {
+	position: relative;
+	width: 146rpx;
+	/* 高度跟随卡片内容自适应（不再写死 146rpx）：
+	   图片底边始终与卡片底部操作行（下载 / 一键转存）齐平，
+	   即「下载」对齐商品图片左下角；标题两行时轻微拉长由 aspectFill 裁切消化 */
+	flex: 0 0 146rpx;
+	align-self: stretch;
+	overflow: hidden;
+	box-sizing: border-box;
+	background: #f1f2f4;
+}
+
+/* 店主视角次要操作较多（删除/下载/下架/置顶/刷新/编辑），卡片会被撑得很高，
+   这里保持方形缩略图，避免图片被拉成竖长条 */
+.timeline-locator__item--owner .timeline-locator__media {
+	height: 146rpx;
+	align-self: flex-start;
+}
+
+.timeline-locator__media-image {
+	position: absolute;
+	display: block;
+	background: #f1f2f4;
+}
+
+.timeline-locator__media-grid {
+	position: relative;
+	width: 100%;
+	height: 100%;
+}
+
+.timeline-locator__media-grid--1 .timeline-locator__media-image {
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+}
+
+/* 网格尺寸统一用百分比：媒体区高度会随卡片自适应，写死 rpx 会露出底色或溢出 */
+.timeline-locator__media-grid--2 .timeline-locator__media-image:nth-child(1) {
+	top: 0;
+	left: 0;
+	width: 50%;
+	height: 100%;
+}
+
+.timeline-locator__media-grid--2 .timeline-locator__media-image:nth-child(2) {
+	top: 0;
+	right: 0;
+	width: 50%;
+	height: 100%;
+}
+
+.timeline-locator__media-grid--3 .timeline-locator__media-image:nth-child(1) {
+	top: 0;
+	left: 0;
+	width: 50%;
+	height: 100%;
+}
+
+.timeline-locator__media-grid--3 .timeline-locator__media-image:nth-child(2) {
+	top: 0;
+	right: 0;
+	width: 50%;
+	height: 50%;
+}
+
+.timeline-locator__media-grid--3 .timeline-locator__media-image:nth-child(3) {
+	bottom: 0;
+	right: 0;
+	width: 50%;
+	height: 50%;
+}
+
+.timeline-locator__media-grid--4 .timeline-locator__media-image:nth-child(1) {
+	top: 0;
+	left: 0;
+	width: 50%;
+	height: 50%;
+}
+
+.timeline-locator__media-grid--4 .timeline-locator__media-image:nth-child(2) {
+	top: 0;
+	right: 0;
+	width: 50%;
+	height: 50%;
+}
+
+.timeline-locator__media-grid--4 .timeline-locator__media-image:nth-child(3) {
+	bottom: 0;
+	left: 0;
+	width: 50%;
+	height: 50%;
+}
+
+.timeline-locator__media-grid--4 .timeline-locator__media-image:nth-child(4) {
+	bottom: 0;
+	right: 0;
+	width: 50%;
+	height: 50%;
+}
+
+/* 连续的纯图单图商品合并成一行：对齐店铺列表的 horizontal-single-image-group。
+   每格与卡片里的小图同尺寸，一行放不下自动换行（一行正好 4 个）。 */
+.timeline-locator__image-row {
+	padding: 13rpx 28rpx 13rpx 110rpx;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 8rpx;
+	box-sizing: border-box;
+}
+
+.timeline-locator__image-cell {
+	position: relative;
+	width: 146rpx;
+	height: 146rpx;
+	flex: 0 0 146rpx;
+	overflow: hidden;
+	background: #f1f2f4;
+}
+
+/* 已下架标识：复用店铺界面 .product-off-shelf 规格——盖在缩略图左上角，
+   半透明黑底白字（rgba(32,35,41,.78)） */
+.timeline-locator__offline-tag {
+	position: absolute;
+	top: 8rpx;
+	left: 8rpx;
+	z-index: 8;
+	min-height: 42rpx;
+	padding: 0 14rpx;
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8rpx;
+	background: rgba(32, 35, 41, 0.78);
+	color: #ffffff;
+	font-size: 22rpx;
+	line-height: 30rpx;
+	white-space: nowrap;
+}
+
+.timeline-locator__image-cell--selected {
+	box-shadow: inset 0 0 0 4rpx #3475f5;
+}
+
+.timeline-locator__image-cell-img {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.timeline-locator__item-body {
+	min-width: 0;
+        min-height: 146rpx;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+        justify-content: flex-start;
+}
+
+/* 已下架标识：有图商品盖在缩略图左上角（与 .timeline-locator__item 的 relative 配合），
+   规格复用店铺界面 .product-off-shelf */
+.timeline-locator__offline {
+	position: absolute;
+	top: 8rpx;
+	left: 8rpx;
+	z-index: 8;
+	min-height: 42rpx;
+	padding: 0 14rpx;
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8rpx;
+	background: rgba(32, 35, 41, 0.78);
+	color: #ffffff;
+	font-size: 22rpx;
+	line-height: 30rpx;
+	white-space: nowrap;
+}
+
+/* 纯描述卡（无图）变体：退化为文字上方 static 标签，对齐店铺 --list-text */
+.timeline-locator__offline--list-text {
+	position: static;
+	margin-bottom: 8rpx;
+	background: #70757d;
+}
+
+/* 仅描述卡片：卡片与内容区高度都贴合文字 */
+.timeline-locator__item--desc {
+	min-height: 0;
+	padding-top: 20rpx;
+	padding-bottom: 20rpx;
+	align-items: center;
+}
+
+.timeline-locator__item-body--desc {
+	height: auto;
+	min-height: 0;
+}
+
+.timeline-locator__item-body--owner {
+	min-height: 146rpx;
+}
+
+.timeline-locator__item-body--no-copy {
+        min-height: 146rpx;
+	justify-content: flex-end;
+}
+
+.timeline-locator__item-content {
+	min-width: 0;
+}
+
+/* 无图且无标题：描述展示在灰色长方形内，不显示操作按钮 */
+.timeline-locator__item-desc {
+	width: 100%;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	padding: 14rpx 24rpx;
+	box-sizing: border-box;
+	overflow: hidden;
+	background: #f1f2f4;
+	border-radius: 12rpx;
+}
+
+.timeline-locator__desc {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	color: #525862;
+	font-size: 26rpx;
+	line-height: 36rpx;
+	word-break: break-all;
+}
+
+.timeline-locator__title {
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	color: #2c3036;
+	font-size: 27rpx;
+	font-weight: 500;
+	line-height: 36rpx;
+	word-break: break-all;
+}
+
+/* 商品价格：有正值才渲染（价格为 0 不显示）。
+   有操作区时价格位于左列第一行，行高与右侧「购物车/购买」按钮一致（42rpx），两者严格同行 */
+.timeline-locator__price {
+	flex: 0 0 auto;
+	height: 42rpx;
+	display: flex;
+	align-items: center;
+	color: #f0413c;
+	font-weight: 600;
+}
+
+.timeline-locator__price-symbol {
+	font-size: 20rpx;
+	line-height: 24rpx;
+}
+
+/* - 购买/购物车按钮：与主操作按钮（一键转存/一键分享）同处 action-right 纵向容器，
+     两者均 stretch 拉伸到容器宽 = 自动等宽（容器宽由较宽一方决定，不写死像素）；
+     高度/圆角/字号对齐 .timeline-locator__primary-action（42rpx/24rpx/22rpx） */
+.timeline-locator__purchase {
+	align-self: stretch;
+	display: flex;
+	align-items: center;
+	height: 42rpx;
+	box-sizing: border-box;
+	border-radius: 24rpx;
+	overflow: hidden;
+	background: linear-gradient(to right, #8fb5ff, #4d87f7);
+	border: 1rpx solid #2e66d0;
+	flex: 0 0 auto;
+}
+
+.timeline-locator__purchase-cart,
+.timeline-locator__purchase-buy {
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.timeline-locator__purchase-cart {
+	background-color: #8fb5ff;
+	padding: 0 12rpx;
+	border-right: 1rpx solid #2e66d0;
+}
+
+.timeline-locator__purchase-cart-icon {
+	width: 24rpx;
+	height: 24rpx;
+}
+
+.timeline-locator__purchase-buy {
+	flex: 1;
+	background-color: #4d87f7;
+	justify-content: center;
+	font-size: 22rpx;
+	line-height: 40rpx;
+	color: #fff;
+	white-space: nowrap;
+}
+
+
+.timeline-locator__price-value {
+	margin-left: 2rpx;
+	font-size: 28rpx;
+	line-height: 32rpx;
+}
+
+/* 操作区贴卡片底部（margin-top:auto）：
+   左列逐行「价格 / 下载」，右列逐行「购物车·购买 / 一键转存」，
+   两列行高一致（42rpx）+ 行距一致（8rpx）并用 flex-end 底对齐，因此逐行水平对齐 */
+.timeline-locator__actions {
+	margin-top: auto;
+	padding-top: 10rpx;
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: 12rpx;
+}
+
+.timeline-locator__action-left {
+	min-width: 0;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	gap: 8rpx;
+}
+
+.timeline-locator__secondary-actions {
+	min-width: 0;
+	min-height: 42rpx;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	column-gap: 12rpx;
+	row-gap: 8rpx;
+}
+
+/* 次要操作（下载等）：行高与右侧按钮（42rpx）一致，保证同一行文字与按钮基线对齐，
+   且 flex 不收缩，避免被价格/按钮挤压后折行 */
+.timeline-locator__action {
+	height: 42rpx;
+	min-height: 42rpx;
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	color: #267aff;
+	font-size: 20rpx;
+	line-height: 42rpx;
+	white-space: nowrap;
+}
+
+.timeline-locator__item-body--owner .timeline-locator__action {
+	color: #202329;
+}
+
+/* 他人视角的「下载」用黑色；店主视角本来就是 #202329，这条规则对它无影响 */
+.timeline-locator__action--download {
+	color: #202329;
+}
+
+.timeline-locator__action-right {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	justify-content: flex-end;
+	gap: 8rpx;
+}
+
+.timeline-locator__action:active {
+	opacity: .52;
+}
+
+.timeline-locator__primary-action {
+	min-width: 78rpx;
+	height: 42rpx;
+	padding: 0 17rpx;
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	border: 2rpx solid transparent;
+	border-radius: 24rpx;
+	font-size: 22rpx;
+	line-height: 40rpx;
+	white-space: nowrap;
+	/* 与购买/购物车按钮上下排列时拉伸等宽（容器宽由较宽一方决定） */
+	align-self: stretch;
+}
+
+/* 颜色对齐商品详情页底部按钮：一键转存(青绿) / 一键分享(金黄)，按钮尺寸保持原样 */
+.timeline-locator__primary-action--transfer {
+	background: #f4ffff;
+	border-color: #aee1e0;
+	color: #79caca;
+}
+
+.timeline-locator__primary-action--share {
+	background: #fff8df;
+	border: 1rpx solid #f1d17a;
+	color: #e6a21a;
+}
+
+.timeline-locator__primary-action:active {
+	opacity: .7;
+}
+
+.timeline-locator__state {
+	min-height: 360rpx;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 20rpx;
+	color: #969ca6;
+	font-size: 26rpx;
+}
+
+/* 定位完成前盖住列表：列表在下面照常渲染（这样才能测量位置），所以用绝对定位覆盖而不是 v-if */
+.timeline-locator__state--locating {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: calc(100% - 99rpx);
+	min-height: 0;
+	z-index: 3;
+	background: #fff;
+	pointer-events: none;
+}
+
+/* 定位尚未完成时列表不可见，避免用户看到"从顶部跳到目标位置"的过程 */
+.timeline-locator__scroll--pending {
+	opacity: 0;
+}
+
+.timeline-locator__retry {
+	padding: 12rpx 28rpx;
+	border: 1rpx solid #3475f5;
+	border-radius: 30rpx;
+	color: #3475f5;
+}
+
+.timeline-locator__footer {
+	padding: 28rpx 0 calc(36rpx + env(safe-area-inset-bottom));
+	color: #a1a7b0;
+	text-align: center;
+	font-size: 22rpx;
+}
+
+.timeline-locator__footer--error {
+	color: #3475f5;
+}
+
+/* 分享封面合成画布：移出可视区，只参与绘制 */
+.timeline-locator__share-canvas {
+	position: fixed;
+	left: -9999px;
+	top: 0;
+	z-index: -1;
+}

@@ -1,0 +1,213 @@
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.ocr.mapper.OcrRecordMapper">
+
+    <resultMap id="OcrRecordMap" type="com.example.ht.ocr.entity.OcrRecord">
+        <id property="id" column="id"/>
+        <result property="productId" column="product_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="productType" column="product_type"/>
+        <result property="ocrType" column="ocr_type"/>
+        <result property="ocrStatus" column="ocr_status"/>
+        <result property="sourceImageUrl" column="source_image_url"/>
+        <result property="sourceText" column="source_text"/>
+        <result property="ocrResultJson" column="ocr_result_json"/>
+        <result property="ocrErrorMsg" column="ocr_error_msg"/>
+        <result property="hitContact" column="hit_contact"/>
+        <result property="hitPrice" column="hit_price"/>
+        <result property="recognizeTime" column="recognize_time"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="selectUsersWithStats" resultType="java.util.Map">
+        SELECT
+            u.id AS userId,
+            u.username,
+            u.nickname,
+            u.avatar_url AS avatar,
+            CASE
+                WHEN u.phone IS NOT NULL AND LENGTH(u.phone) >= 7
+                THEN CONCAT(LEFT(u.phone, 3), '****', RIGHT(u.phone, 4))
+                ELSE u.phone
+            END AS phone,
+            COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) AS pendingProducts,
+            COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) AS recognizedProducts,
+            COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) AS failedProducts,
+            MAX(r.update_time) AS lastRecognizeTime,
+            CASE
+                WHEN COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) = 0
+                     AND COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) = 0
+                  THEN 'all_recognized'
+                WHEN COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) > 0
+                  THEN 'has_failed'
+                WHEN COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) > 0
+                     AND COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) = 0
+                  THEN 'has_pending'
+                WHEN COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) > 0
+                  THEN 'partial'
+                ELSE 'has_pending'
+            END AS status
+        FROM sys_user u
+        LEFT JOIN ocr_record r ON r.user_id = u.id
+            <if test="startTime != null">
+                AND r.update_time <![CDATA[>=]]> #{startTime}
+            </if>
+            <if test="endTime != null">
+                AND r.update_time <![CDATA[<=]]> #{endTime}
+            </if>
+        WHERE u.deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND (u.username LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.nickname LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.phone LIKE CONCAT('%', #{keyword}, '%')
+                 OR CAST(u.id AS CHAR) LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        GROUP BY u.id, u.username, u.nickname, u.avatar_url, u.phone
+        <if test="status == 'has_failed'">
+            HAVING COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) > 0
+        </if>
+        <if test="status == 'has_pending'">
+            HAVING COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) > 0
+                AND COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) = 0
+        </if>
+        <if test="status == 'partial'">
+            HAVING COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) > 0
+                AND (COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) > 0
+                     OR COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) > 0)
+        </if>
+        <if test="status == 'all_recognized'">
+            HAVING COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) = 0
+                AND COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) = 0
+        </if>
+        ORDER BY lastRecognizeTime DESC, u.id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="selectUsersWithStatsCount" resultType="int">
+        SELECT COUNT(*)
+        FROM (
+            SELECT u.id
+            FROM sys_user u
+            LEFT JOIN ocr_record r ON r.user_id = u.id
+                <if test="startTime != null">
+                    AND r.update_time <![CDATA[>=]]> #{startTime}
+                </if>
+                <if test="endTime != null">
+                    AND r.update_time <![CDATA[<=]]> #{endTime}
+                </if>
+            WHERE u.deleted = 0
+            <if test="keyword != null and keyword != ''">
+                AND (u.username LIKE CONCAT('%', #{keyword}, '%')
+                     OR u.nickname LIKE CONCAT('%', #{keyword}, '%')
+                     OR u.phone LIKE CONCAT('%', #{keyword}, '%')
+                     OR CAST(u.id AS CHAR) LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            GROUP BY u.id
+            <if test="status == 'has_failed'">
+                HAVING COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) > 0
+            </if>
+            <if test="status == 'has_pending'">
+                HAVING COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) > 0
+                    AND COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) = 0
+            </if>
+            <if test="status == 'partial'">
+                HAVING COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) > 0
+                    AND (COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) > 0
+                         OR COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) > 0)
+            </if>
+            <if test="status == 'all_recognized'">
+                HAVING COUNT(CASE WHEN r.ocr_status = 'pending' THEN 1 END) = 0
+                    AND COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) = 0
+            </if>
+        ) t
+    </select>
+
+    <select id="selectProductsWithUser" resultType="java.util.Map">
+        SELECT
+            r.id AS ocrRecordId,
+            r.product_id AS productId,
+            p.name AS productName,
+            p.description,
+            CASE
+                WHEN p.image_list IS NOT NULL AND JSON_LENGTH(p.image_list) > 0
+                THEN JSON_UNQUOTE(JSON_EXTRACT(p.image_list, '$[0]'))
+                ELSE r.source_image_url
+            END AS coverImage,
+            CONCAT('/shop/product/', r.product_id) AS productLink,
+            r.user_id AS userId,
+            u.username,
+            u.avatar_url AS userAvatar,
+            r.product_type AS productType,
+            r.ocr_type AS ocrType,
+            r.ocr_status AS ocrStatus,
+            r.update_time AS updateTime
+        FROM ocr_record r
+        LEFT JOIN sys_product p ON p.id = r.product_id AND p.deleted = 0
+        LEFT JOIN sys_user u ON u.id = r.user_id AND u.deleted = 0
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (CAST(r.product_id AS CHAR) LIKE CONCAT('%', #{keyword}, '%')
+                     OR p.name LIKE CONCAT('%', #{keyword}, '%')
+                     OR p.description LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="userId != null and userId != ''">
+                AND r.user_id = #{userId}
+            </if>
+            <if test="productType != null and productType != ''">
+                AND r.product_type = #{productType}
+            </if>
+            <if test="ocrType != null and ocrType != ''">
+                AND r.ocr_type = #{ocrType}
+            </if>
+        </where>
+        ORDER BY r.update_time DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="selectProductsWithUserCount" resultType="int">
+        SELECT COUNT(*)
+        FROM ocr_record r
+        LEFT JOIN sys_product p ON p.id = r.product_id AND p.deleted = 0
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (CAST(r.product_id AS CHAR) LIKE CONCAT('%', #{keyword}, '%')
+                     OR p.name LIKE CONCAT('%', #{keyword}, '%')
+                     OR p.description LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="userId != null and userId != ''">
+                AND r.user_id = #{userId}
+            </if>
+            <if test="productType != null and productType != ''">
+                AND r.product_type = #{productType}
+            </if>
+            <if test="ocrType != null and ocrType != ''">
+                AND r.ocr_type = #{ocrType}
+            </if>
+        </where>
+    </select>
+
+    <select id="selectTrend" resultType="java.util.Map">
+        SELECT
+            DATE_FORMAT(r.update_time,
+                <choose>
+                    <when test="granularity == 'hour'">'%Y-%m-%d %H:00'</when>
+                    <otherwise>'%Y-%m-%d'</otherwise>
+                </choose>
+            ) AS timeLabel,
+            COUNT(*) AS total,
+            COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) AS hit,
+            COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) AS fail
+        FROM ocr_record r
+        <where>
+            <if test="startTime != null">
+                r.update_time <![CDATA[>=]]> #{startTime}
+            </if>
+            <if test="endTime != null">
+                AND r.update_time <![CDATA[<=]]> #{endTime}
+            </if>
+        </where>
+        GROUP BY timeLabel
+        ORDER BY timeLabel ASC
+    </select>
+
+</mapper>

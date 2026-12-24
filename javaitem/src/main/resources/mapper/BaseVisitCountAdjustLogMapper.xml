@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.BaseVisitCountAdjustLogMapper">
+
+    <sql id="historyFrom">
+        FROM base_visit_count_adjust_log l
+        LEFT JOIN sys_user owner ON owner.id = l.user_id
+        LEFT JOIN sys_user operator_user ON operator_user.id = l.operator_id
+    </sql>
+
+    <sql id="historyFilter">
+        WHERE 1 = 1
+        <if test="userId != null">
+            AND l.user_id = #{userId}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+                l.shop_name LIKE CONCAT('%', #{keyword}, '%')
+                OR l.username LIKE CONCAT('%', #{keyword}, '%')
+                OR owner.nickname LIKE CONCAT('%', #{keyword}, '%')
+                OR owner.username LIKE CONCAT('%', #{keyword}, '%')
+            )
+        </if>
+        <if test="startTime != null">
+            AND l.create_time &gt;= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND l.create_time &lt;= #{endTime}
+        </if>
+    </sql>
+
+    <select id="selectHistoryPage"
+            resultType="com.example.ht.entity.BaseVisitCountAdjustLog">
+        SELECT
+            l.id,
+            l.user_id AS userId,
+            l.username,
+            owner.nickname AS nickname,
+            COALESCE(NULLIF(owner.nickname, ''), NULLIF(l.username, ''), CAST(l.user_id AS CHAR))
+                AS displayName,
+            l.shop_name AS shopName,
+            owner.avatar_url AS avatarUrl,
+            owner.avatar_doc_id AS avatarDocId,
+            l.before_value AS beforeValue,
+            l.delta,
+            l.after_value AS afterValue,
+            l.operator_id AS operatorId,
+            l.operator_name AS operatorName,
+            operator_user.nickname AS operatorNickname,
+            COALESCE(
+                NULLIF(operator_user.nickname, ''),
+                NULLIF(l.operator_name, ''),
+                '系统'
+            ) AS operatorDisplayName,
+            l.remark,
+            l.create_time AS createTime
+        <include refid="historyFrom"/>
+        <include refid="historyFilter"/>
+        ORDER BY l.create_time DESC, l.id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="selectHistoryCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        <include refid="historyFrom"/>
+        <include refid="historyFilter"/>
+    </select>
+
+</mapper>

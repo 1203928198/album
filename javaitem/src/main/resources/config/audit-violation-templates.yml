@@ -1,0 +1,105 @@
+# 商品审核违规文案模板配置
+audit:
+  violation:
+    templates:
+      # 标题违规
+      title:
+        title: "商品标题违规"
+        description: "您的商品标题存在违规内容，请修改后重新提交审核"
+        reasons:
+          - "标题包含违禁词汇"
+          - "标题存在虚假宣传"
+          - "标题包含敏感信息"
+          - "标题格式不规范"
+          - "标题涉嫌夸大宣传"
+        suggestion: "请使用真实、准确的词汇描述商品，避免使用极限词汇和违禁内容"
+      
+      # 图片违规
+      image:
+        title: "商品图片违规"
+        description: "您的商品图片存在不当内容，请更换图片后重新提交审核"
+        reasons:
+          - "图片内容不当"
+          - "图片质量过低"
+          - "图片与商品不符"
+          - "图片包含水印"
+          - "图片涉嫌侵权"
+          - "图片包含违禁信息"
+        suggestion: "请上传清晰、真实反映商品的图片，确保图片内容合规"
+      
+      # 描述违规
+      description:
+        title: "商品描述违规"
+        description: "您的商品描述存在违规内容，请修改后重新提交审核"
+        reasons:
+          - "描述包含违禁词汇"
+          - "描述存在虚假信息"
+          - "描述涉嫌夸大宣传"
+          - "描述包含敏感内容"
+          - "描述格式不规范"
+          - "描述与商品不符"
+        suggestion: "请如实描述商品特性，避免使用极限词汇和虚假宣传"
+      
+      # 价格违规
+      price:
+        title: "商品价格违规"
+        description: "您的商品价格设置存在问题，请调整后重新提交审核"
+        reasons:
+          - "价格明显异常"
+          - "价格与商品价值不符"
+          - "价格设置错误"
+          - "存在价格欺诈嫌疑"
+          - "价格信息不完整"
+        suggestion: "请设置合理的商品价格，确保价格真实有效"
+      
+      # 分类违规
+      category:
+        title: "商品分类违规"
+        description: "您的商品分类选择不当，请重新选择正确的分类"
+        reasons:
+          - "商品分类错误"
+          - "分类与商品不符"
+          - "选择了禁售分类"
+          - "分类信息不完整"
+        suggestion: "请选择与商品属性相符的正确分类"
+      
+      # 其他违规
+      other:
+        title: "其他违规"
+        description: "您的商品存在其他违规问题，请仔细检查后重新提交"
+        reasons:
+          - "商品信息不完整"
+          - "存在其他违规内容"
+          - "不符合平台规定"
+          - "涉嫌违法违规"
+        suggestion: "请仔细阅读平台规则，确保商品信息合规完整"
+
+# 审核配置
+audit:
+  # 是否启用自动审核
+  auto-audit-enabled: true
+  
+  # 自动审核规则
+  auto-rules:
+    # 敏感词检测
+    sensitive-words-enabled: true
+    
+    # 图片检测
+    image-detection-enabled: true
+    
+    # 价格检测
+    price-detection-enabled: true
+    
+    # 重复内容检测
+    duplicate-detection-enabled: true
+  
+  # 审核优先级规则
+  priority-rules:
+    # VIP用户优先级
+    vip-user-priority: 1
+    
+    # 普通用户优先级
+    normal-user-priority: 2
+    
+    # 新用户优先级
+    new-user-priority: 3

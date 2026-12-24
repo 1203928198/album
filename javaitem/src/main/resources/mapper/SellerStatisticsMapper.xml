@@ -1,0 +1,550 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.user.mapper.SellerStatisticsMapper">
+
+    <!-- ==================================================================
+         小程序端（卖家）统计口径（与 /admin/statistics 对齐，全部真实聚合）
+         - 已支付/成交：order_info.deleted=0 AND pay_status IN (1,2,3)
+                        AND pay_time IS NOT NULL AND order_status NOT IN (0,4,15,16)
+         - 时间窗口左闭右开 [startTime, endTime)，金额单位为元
+         - transaction_record 金额兼容两种历史写法（钱包写入侧只写 amount_cent(分)，历史行只写 amount(元)）：
+           COALESCE(NULLIF(amount_cent, 0), ROUND(amount * 100, 0)) / 100.0
+         ================================================================== -->
+
+    <!-- 交易 / 订单汇总：一次查询返回销售额/订单数/成交人数/待付款/待发货/已发货/销量/成本 -->
+    <select id="selectTradeSummary" resultType="map">
+        SELECT
+            <!-- 销售额（已支付订单总金额，含运费；与商家后台、管理端口径一致） -->
+            COALESCE((
+                SELECT SUM(o.total_amount) FROM order_info o
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+                  AND o.order_status NOT IN (0, 4, 15, 16)
+                  AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+            ), 0) AS salesAmount,
+
+            <!-- 成交订单数（窗口内已支付订单数） -->
+            COALESCE((
+                SELECT COUNT(*) FROM order_info o
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+                  AND o.order_status NOT IN (0, 4, 15, 16)
+                  AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+            ), 0) AS completedOrders,
+
+            <!-- 成交人数（去重买家） -->
+            COALESCE((
+                SELECT COUNT(DISTINCT o.user_id) FROM order_info o
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+                  AND o.order_status NOT IN (0, 4, 15, 16)
+                  AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+            ), 0) AS dealPeople,
+
+            <!-- 订单数量：窗口内创建的全部订单（含未付款） -->
+            COALESCE((
+                SELECT COUNT(*) FROM order_info o
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.create_time &gt;= #{startTime} AND o.create_time &lt; #{endTime}
+            ), 0) AS orderCount,
+
+            <!-- 待付款：窗口内创建且尚未支付的订单 -->
+            COALESCE((
+                SELECT COUNT(*) FROM order_info o
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.order_status = 0 AND (o.pay_status IS NULL OR o.pay_status = 0)
+                  AND o.create_time &gt;= #{startTime} AND o.create_time &lt; #{endTime}
+            ), 0) AS pendingPayment,
+
+            <!-- 待发货：OrderStatus.PENDING_SHIPMENT(1) -->
+            COALESCE((
+                SELECT COUNT(*) FROM order_info o
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.order_status = 1
+                  AND o.create_time &gt;= #{startTime} AND o.create_time &lt; #{endTime}
+            ), 0) AS pendingShipment,
+
+            <!-- 已发货：OrderStatus.PENDING_RECEIPT(2 待收货) / COMPLETED(3 已完成)，或已有发货时间 -->
+            COALESCE((
+                SELECT COUNT(*) FROM order_info o
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND (o.order_status IN (2, 3) OR o.ship_time IS NOT NULL)
+                  AND o.create_time &gt;= #{startTime} AND o.create_time &lt; #{endTime}
+            ), 0) AS shipped,
+
+            <!-- 商品销量（件）：按订单明细汇总，避免 order_info.quantity 只记首件的问题 -->
+            COALESCE((
+                SELECT SUM(oi.quantity) FROM order_item oi
+                JOIN order_info o ON o.order_no = oi.order_no
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+                  AND o.order_status NOT IN (0, 4, 15, 16)
+                  AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+            ), 0) AS productSalesVolume,
+
+            <!-- 商品成交额（元，按订单明细；不含运费，只用于利润口径） -->
+            COALESCE((
+                SELECT SUM(oi.total_amount) FROM order_item oi
+                JOIN order_info o ON o.order_no = oi.order_no
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+                  AND o.order_status NOT IN (0, 4, 15, 16)
+                  AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+            ), 0) AS goodsAmount,
+
+            <!-- 拿货价成本（元）：订单明细数量 × 拿货价（sys_product.price1）。
+                 真库实测 price1 是 varchar，不能直接参与乘法，故优先数值列 price1_num，
+                 为空时回退 CAST(price1 AS DECIMAL)；商品缺失/两列都空按 0 计。 -->
+            COALESCE((
+                SELECT SUM(oi.quantity * COALESCE(sp.price1_num, CAST(NULLIF(sp.price1, '') AS DECIMAL(12, 2)), 0))
+                FROM order_item oi
+                JOIN order_info o ON o.order_no = oi.order_no
+                LEFT JOIN sys_product sp ON sp.id = oi.product_id
+                WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+                  AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+                  AND o.order_status NOT IN (0, 4, 15, 16)
+                  AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+            ), 0) AS costAmount
+    </select>
+
+    <!-- ==================================================================
+         资金汇总（2026-09 真库体检后换源）
+         真库实测 transaction_record 只有 21 行测试数据（business_type 仅 4、6），
+         原“全部读 transaction_record”的口径永远算不出东西，改为业务表为主来源：
+           充值（资金流入）= recharge_record(status=3，按 pay_time) + transaction_record(3) 未覆盖部分
+           提现             = withdraw_record(status IN (4,5) 打款中/已完成，amount_cent 为分)
+           佣金             = commission_record(status IN (1,2) 已结算/已提现)
+           退款（资金流出） = refund_order(refund_status=3 退款成功)
+           商品销售收入     = payment_order(pay_status=3，实付金额)
+           已结算入账商品部分 = payment_order(settlement_amt)
+         资金加/资金减/资金加减与“已结算入账”由 Service 用以上各项按公示组合计算。
+         ================================================================== -->
+    <select id="selectFundSummary" resultType="map">
+        SELECT
+            <!-- 资金流入：充值 = recharge_record 支付成功 + transaction_record 未覆盖的补计。
+                 防双算：business_type=3 的流水按“同用户+同一天+同金额(差<0.01)”与 recharge_record 比对，
+                 命中则认为同一笔充值已计入，不再补计。 -->
+            COALESCE((
+                SELECT SUM(COALESCE(r.amount, 0)) FROM recharge_record r
+                WHERE r.user_id = #{userId} AND r.status = 3
+                  AND r.pay_time &gt;= #{startTime} AND r.pay_time &lt; #{endTime}
+            ), 0)
+            + COALESCE((
+                SELECT SUM(COALESCE(NULLIF(t.amount_cent, 0), ROUND(t.amount * 100, 0))) / 100.0
+                FROM transaction_record t
+                WHERE t.user_id = #{userId} AND t.business_type = '3' AND t.status = 1
+                  AND t.create_time &gt;= #{startTime} AND t.create_time &lt; #{endTime}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM recharge_record r2
+                      WHERE r2.user_id = t.user_id AND r2.status = 3
+                        AND DATE(r2.pay_time) = DATE(t.create_time)
+                        AND ABS(COALESCE(r2.amount, 0)
+                                - COALESCE(NULLIF(t.amount_cent, 0), ROUND(t.amount * 100, 0)) / 100.0) &lt; 0.01
+                  )
+            ), 0) AS rechargeAmount,
+
+            <!-- 提现金额：withdraw_record 打款中(4)/打款完成(5)，amount_cent/100。
+                 单一来源，不再叠加 transaction_record.business_type=4（真库两表极可能是同一批提现的同源记录，相加会双算）。
+                 归窗口时间取 COALESCE(complete_time, create_time)。 -->
+            COALESCE((
+                SELECT SUM(COALESCE(w.amount_cent, 0)) / 100.0 FROM withdraw_record w
+                WHERE w.user_id = #{userId} AND w.status IN (4, 5)
+                  AND COALESCE(w.complete_time, w.create_time) &gt;= #{startTime}
+                  AND COALESCE(w.complete_time, w.create_time) &lt; #{endTime}
+            ), 0) AS withdrawAmount,
+
+            <!-- 佣金入账：佣金记录已结算/已提现（status IN (1,2)），按结算时间（无则创建时间）归窗口 -->
+            COALESCE((
+                SELECT SUM(c.commission_amount) FROM commission_record c
+                WHERE c.user_id = #{userId} AND c.status IN (1, 2)
+                  AND COALESCE(c.settle_time, c.create_time) &gt;= #{startTime}
+                  AND COALESCE(c.settle_time, c.create_time) &lt; #{endTime}
+            ), 0) AS commissionIncome,
+
+            <!-- 资金流出：订单退款金额（refund_order 退款成功 refund_status=3），不纳入提现 -->
+            COALESCE((
+                SELECT SUM(r.refund_amount) FROM refund_order r
+                WHERE r.seller_id = #{userId} AND r.refund_status = 3
+                  AND r.refund_time &gt;= #{startTime} AND r.refund_time &lt; #{endTime}
+            ), 0) AS refundAmount,
+
+            <!-- 商品销售收入：该卖家订单对应的支付成功流水（payment_order 无 status 列，只有 pay_status=3）
+                 金额回退链 actual_amount → payment_amount；通过 biz_order_no 关联 order_info 归属卖家 -->
+            COALESCE((
+                SELECT SUM(COALESCE(NULLIF(p.actual_amount, 0), p.payment_amount, 0))
+                FROM payment_order p
+                JOIN order_info o ON o.order_no = p.biz_order_no
+                WHERE p.pay_status = 3
+                  AND o.deleted = 0 AND o.seller_id = #{userId}
+                  AND p.pay_time &gt;= #{startTime} AND p.pay_time &lt; #{endTime}
+            ), 0) AS goodsIncomeAmount,
+
+            <!-- 已结算入账（商品部分）：payment_order 结算金额，回退链 settlement_amt → actual_amount → payment_amount -->
+            COALESCE((
+                SELECT SUM(COALESCE(NULLIF(p.settlement_amt, 0), NULLIF(p.actual_amount, 0), p.payment_amount, 0))
+                FROM payment_order p
+                JOIN order_info o ON o.order_no = p.biz_order_no
+                WHERE p.pay_status = 3
+                  AND o.deleted = 0 AND o.seller_id = #{userId}
+                  AND p.pay_time &gt;= #{startTime} AND p.pay_time &lt; #{endTime}
+            ), 0) AS settledGoodsAmount
+    </select>
+
+    <!-- 访问量：访问人数(UV)/访问次数(PV)/看货人数 -->
+    <select id="selectVisitSummary" resultType="map">
+        SELECT
+            <!-- 访问人数：店铺浏览(visit_type=2) ∪ 我的商品浏览(visit_type=1) 去重用户 -->
+            COALESCE((
+                SELECT COUNT(DISTINCT v.user_id) FROM user_visit_log v
+                LEFT JOIN sys_product p ON p.id = v.target_id AND p.deleted = 0
+                WHERE v.user_id IS NOT NULL
+                  AND v.create_time &gt;= #{startTime} AND v.create_time &lt; #{endTime}
+                  AND (
+                        (v.visit_type = 1 AND p.create_user_id = #{sellerId})
+                        <if test="shopId != null">
+                        OR (v.visit_type = 2 AND v.target_id = #{shopId})
+                        </if>
+                      )
+            ), 0) AS visitors,
+
+            <!-- 访问次数：同口径 PV（含同一访客多次/多商品） -->
+            COALESCE((
+                SELECT COUNT(*) FROM user_visit_log v
+                LEFT JOIN sys_product p ON p.id = v.target_id AND p.deleted = 0
+                WHERE v.create_time &gt;= #{startTime} AND v.create_time &lt; #{endTime}
+                  AND (
+                        (v.visit_type = 1 AND p.create_user_id = #{sellerId})
+                        <if test="shopId != null">
+                        OR (v.visit_type = 2 AND v.target_id = #{shopId})
+                        </if>
+                      )
+            ), 0) AS visits,
+
+            <!-- 看货人数：口径同访问人数（店铺/商品浏览去重），见 Mapper 注释说明 -->
+            COALESCE((
+                SELECT COUNT(DISTINCT v.user_id) FROM user_visit_log v
+                LEFT JOIN sys_product p ON p.id = v.target_id AND p.deleted = 0
+                WHERE v.user_id IS NOT NULL
+                  AND v.create_time &gt;= #{startTime} AND v.create_time &lt; #{endTime}
+                  AND (
+                        (v.visit_type = 1 AND p.create_user_id = #{sellerId})
+                        <if test="shopId != null">
+                        OR (v.visit_type = 2 AND v.target_id = #{shopId})
+                        </if>
+                      )
+            ), 0) AS productViewers
+    </select>
+
+    <!-- 分享汇总：share_log ∪ product_share_record（仅补计未进 share_log 的历史商品分享） -->
+    <select id="selectShareSummary" resultType="map">
+        SELECT
+            <!-- 分享人数：两个分享记录表去重用户数（DISTINCT 自动去重，不会因双写重复计数） -->
+            COALESCE((
+                SELECT COUNT(DISTINCT x.uid) FROM (
+                    SELECT s.user_id AS uid
+                    FROM share_log s
+                    LEFT JOIN sys_product sp ON sp.id = s.target_id AND s.share_type = 1 AND sp.deleted = 0
+                    WHERE s.is_successful = 1
+                      AND s.create_time &gt;= #{startTime} AND s.create_time &lt; #{endTime}
+                      AND (
+                            (s.share_type = 1 AND sp.create_user_id = #{sellerId})
+                            <if test="shopId != null">
+                            OR (s.share_type = 2 AND s.target_id = #{shopId})
+                            </if>
+                          )
+                    UNION ALL
+                    SELECT psr.user_id AS uid
+                    FROM product_share_record psr
+                    JOIN sys_product sp2 ON sp2.id = psr.product_id AND sp2.deleted = 0
+                    WHERE sp2.create_user_id = #{sellerId}
+                      AND psr.create_time &gt;= #{startTime} AND psr.create_time &lt; #{endTime}
+                ) x
+            ), 0) AS sharers,
+
+            <!-- 分享次数：share_log 全部（含朋友圈/微信/QQ等）+ 仅存在于 product_share_record 的历史分享 -->
+            COALESCE((
+                SELECT COUNT(*) FROM share_log s
+                LEFT JOIN sys_product sp ON sp.id = s.target_id AND s.share_type = 1 AND sp.deleted = 0
+                WHERE s.is_successful = 1
+                  AND s.create_time &gt;= #{startTime} AND s.create_time &lt; #{endTime}
+                  AND (
+                        (s.share_type = 1 AND sp.create_user_id = #{sellerId})
+                        <if test="shopId != null">
+                        OR (s.share_type = 2 AND s.target_id = #{shopId})
+                        </if>
+                      )
+            ), 0)
+            + COALESCE((
+                SELECT COUNT(*) FROM product_share_record psr
+                JOIN sys_product sp2 ON sp2.id = psr.product_id AND sp2.deleted = 0
+                WHERE sp2.create_user_id = #{sellerId}
+                  AND psr.create_time &gt;= #{startTime} AND psr.create_time &lt; #{endTime}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM share_log s3
+                      WHERE s3.user_id = psr.user_id AND s3.share_type = 1
+                        AND s3.target_id = psr.product_id
+                        AND DATE(s3.create_time) = DATE(psr.create_time)
+                  )
+            ), 0) AS shareCount,
+
+            <!-- 朋友圈分享次数：share_log.share_target = 'MOMENTS' -->
+            COALESCE((
+                SELECT COUNT(*) FROM share_log s
+                LEFT JOIN sys_product sp ON sp.id = s.target_id AND s.share_type = 1 AND sp.deleted = 0
+                WHERE s.is_successful = 1 AND s.share_target = 'MOMENTS'
+                  AND s.create_time &gt;= #{startTime} AND s.create_time &lt; #{endTime}
+                  AND (
+                        (s.share_type = 1 AND sp.create_user_id = #{sellerId})
+                        <if test="shopId != null">
+                        OR (s.share_type = 2 AND s.target_id = #{shopId})
+                        </if>
+                      )
+            ), 0) AS momentsShares,
+
+            <!-- 微信端分享次数：share_log.share_target = 'WECHAT' + 小程序商品分享记录（微信端）历史数据 -->
+            COALESCE((
+                SELECT COUNT(*) FROM share_log s
+                LEFT JOIN sys_product sp ON sp.id = s.target_id AND s.share_type = 1 AND sp.deleted = 0
+                WHERE s.is_successful = 1 AND s.share_target = 'WECHAT'
+                  AND s.create_time &gt;= #{startTime} AND s.create_time &lt; #{endTime}
+                  AND (
+                        (s.share_type = 1 AND sp.create_user_id = #{sellerId})
+                        <if test="shopId != null">
+                        OR (s.share_type = 2 AND s.target_id = #{shopId})
+                        </if>
+                      )
+            ), 0)
+            + COALESCE((
+                SELECT COUNT(*) FROM product_share_record psr
+                JOIN sys_product sp2 ON sp2.id = psr.product_id AND sp2.deleted = 0
+                WHERE sp2.create_user_id = #{sellerId}
+                  AND psr.create_time &gt;= #{startTime} AND psr.create_time &lt; #{endTime}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM share_log s3
+                      WHERE s3.user_id = psr.user_id AND s3.share_type = 1
+                        AND s3.target_id = psr.product_id
+                        AND DATE(s3.create_time) = DATE(psr.create_time)
+                  )
+            ), 0) AS wechatShares
+    </select>
+
+    <!-- 售后投诉数：按订单归属卖家，兼容仅记录 shop_id 的投诉 -->
+    <select id="selectComplaintCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM order_complaint c
+        LEFT JOIN order_info o ON o.id = c.order_id
+        WHERE c.create_time &gt;= #{startTime} AND c.create_time &lt; #{endTime}
+          AND (
+                o.seller_id = #{sellerId}
+                <if test="shopId != null">
+                OR c.shop_id = #{shopId}
+                </if>
+              )
+    </select>
+
+    <!-- 卖家侧“成交新用户”：窗口内首次支付买家（与管理端 AdminStatisticsMapper.selectFirstPayUserCount
+         口径一致，仅增加 seller_id 过滤）：买家在该卖家成交订单中的首次支付时间落在窗口内即计 1 个新用户。
+         旧实现误用 user_follow 新增粉丝，指标名与数据源不符，已修正。 -->
+    <select id="selectFirstPayUserCountBySeller" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM (
+            SELECT o.user_id AS user_id, MIN(o.pay_time) AS first_pay_time
+            FROM order_info o
+            WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+              AND o.pay_status IN (1, 2, 3)
+              AND o.pay_time IS NOT NULL
+              AND o.order_status NOT IN (0, 4, 15, 16)
+            GROUP BY o.user_id
+        ) t
+        WHERE t.first_pay_time &gt;= #{startTime} AND t.first_pay_time &lt; #{endTime}
+    </select>
+
+    <!-- ==================================================================
+         卖家自己的热销商品 / 交易用户（小程序端 /user/seller/hot-products、/user/seller/deal-users）
+         与 /admin/statistics 同名接口口径一致，仅额外增加 seller_id = 当前登录卖家 的过滤
+         ================================================================== -->
+
+    <!-- 卖家热销商品 TopN：订单明细聚合（一次查询，含商品名称/图片素材/规格快照），成交额倒序 -->
+    <select id="selectHotProductsBySeller" resultType="map">
+        SELECT oi.product_id                                          AS productId,
+               <!-- 商品名称：明细快照优先，回退商品表名称 -->
+               MAX(COALESCE(NULLIF(oi.product_name, ''), NULLIF(sp.name, '')))  AS productName,
+               <!-- 图片素材：明细快照图 + 商品表 image_list(JSON) + cover，由服务层按优先级取首图 -->
+               MAX(NULLIF(oi.product_image, ''))                      AS orderProductImage,
+               MAX(COALESCE(NULLIF(sp.image_list, ''), ''))           AS productImageList,
+               MAX(COALESCE(NULLIF(sp.main_image, ''), ''))           AS productMainImage,
+               <!-- 规格：买家实际购买的规格快照（如“红色 / M”） -->
+               MAX(NULLIF(oi.product_spec, ''))                       AS productSpec,
+               COUNT(DISTINCT o.order_no)                             AS orderCount,
+               COALESCE(SUM(oi.quantity), 0)                          AS salesQuantity,
+               COALESCE(SUM(oi.total_amount), 0)                      AS salesAmount
+        FROM order_item oi
+        JOIN order_info o ON o.order_no = oi.order_no
+        LEFT JOIN sys_product sp ON sp.id = oi.product_id
+        WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+          AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+          AND o.order_status NOT IN (0, 4, 15, 16)
+          AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+        GROUP BY oi.product_id
+        ORDER BY salesAmount DESC, salesQuantity DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 卖家热销商品去重商品数（与 selectHotProductsPageBySeller 同源同过滤，用于分页 total） -->
+    <select id="countHotProductsBySeller" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT oi.product_id)
+        FROM order_item oi
+        JOIN order_info o ON o.order_no = oi.order_no
+        WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+          AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+          AND o.order_status NOT IN (0, 4, 15, 16)
+          AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+    </select>
+
+    <!-- 卖家热销商品分页列表：口径与 selectHotProductsBySeller（TopN 榜单）完全一致，
+         追加排序白名单（sortBy：salesAmount / salesQuantity / orderCount）与 LIMIT offset,size。
+         排序键带 product_id 兜底，保证翻页稳定不重不漏。 -->
+    <select id="selectHotProductsPageBySeller" resultType="map">
+        SELECT oi.product_id                                          AS productId,
+               MAX(COALESCE(NULLIF(oi.product_name, ''), NULLIF(sp.name, '')))  AS productName,
+               MAX(NULLIF(oi.product_image, ''))                      AS orderProductImage,
+               MAX(COALESCE(NULLIF(sp.image_list, ''), ''))           AS productImageList,
+               MAX(COALESCE(NULLIF(sp.main_image, ''), ''))           AS productMainImage,
+               MAX(NULLIF(oi.product_spec, ''))                       AS productSpec,
+               COUNT(DISTINCT o.order_no)                             AS orderCount,
+               COALESCE(SUM(oi.quantity), 0)                          AS salesQuantity,
+               COALESCE(SUM(oi.total_amount), 0)                      AS salesAmount
+        FROM order_item oi
+        JOIN order_info o ON o.order_no = oi.order_no
+        LEFT JOIN sys_product sp ON sp.id = oi.product_id
+        WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+          AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+          AND o.order_status NOT IN (0, 4, 15, 16)
+          AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+        GROUP BY oi.product_id
+        <choose>
+            <when test="sortBy == 'salesQuantity'">ORDER BY salesQuantity DESC, salesAmount DESC, oi.product_id ASC</when>
+            <when test="sortBy == 'orderCount'">ORDER BY orderCount DESC, salesAmount DESC, oi.product_id ASC</when>
+            <otherwise>ORDER BY salesAmount DESC, salesQuantity DESC, oi.product_id ASC</otherwise>
+        </choose>
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 卖家单商品维度交易用户去重数（限制 seller_id = 当前登录卖家，防止跨卖家下钻他人买家）。
+         走 order_item.idx_order_item_product 驱动 + order_info.uk_order_no 回表。 -->
+    <select id="countProductDealUsersBySeller" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT o.user_id)
+        FROM order_item oi
+        JOIN order_info o ON o.order_no = oi.order_no
+        WHERE oi.product_id = #{productId}
+          AND o.deleted = 0 AND o.seller_id = #{sellerId}
+          AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+          AND o.order_status NOT IN (0, 4, 15, 16)
+          AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+    </select>
+
+    <!-- 卖家单商品维度交易用户分页明细（字段集与 /user/seller/hot-products/deal-users 契约一致）。
+         只统计该商品本身的件数/金额；售后退款与利润不做商品级下沉（refund_order 无 product_id，无法可靠归因）。 -->
+    <select id="selectProductDealUserPageBySeller" resultType="map">
+        SELECT t.userId                       AS userId,
+               u.nickname                     AS nickname,
+               u.avatar_url                   AS avatarUrl,
+               t.orderCount                   AS orderCount,
+               t.salesQuantity                AS salesQuantity,
+               t.salesAmount                  AS salesAmount,
+               DATE_FORMAT(t.firstPayTime, '%Y-%m-%d %H:%i:%s') AS firstPayTime,
+               DATE_FORMAT(t.lastPayTime, '%Y-%m-%d %H:%i:%s')  AS lastPayTime
+        FROM (
+            SELECT o.user_id                      AS userId,
+                   COUNT(DISTINCT o.order_no)     AS orderCount,
+                   COALESCE(SUM(oi.quantity), 0)  AS salesQuantity,
+                   COALESCE(SUM(oi.total_amount), 0) AS salesAmount,
+                   MIN(o.pay_time)                AS firstPayTime,
+                   MAX(o.pay_time)                AS lastPayTime
+            FROM order_item oi
+            JOIN order_info o ON o.order_no = oi.order_no
+            WHERE oi.product_id = #{productId}
+              AND o.deleted = 0 AND o.seller_id = #{sellerId}
+              AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+              AND o.order_status NOT IN (0, 4, 15, 16)
+              AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+            GROUP BY o.user_id
+        ) t
+        LEFT JOIN sys_user u ON u.id = t.userId
+        ORDER BY t.salesAmount DESC, t.lastPayTime DESC, t.userId ASC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 卖家成交用户总数：窗口内该卖家的去重买家数 -->
+    <select id="countDealUsersBySeller" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT o.user_id)
+        FROM order_info o
+        WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+          AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+          AND o.order_status NOT IN (0, 4, 15, 16)
+          AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+    </select>
+
+    <!-- 卖家成交用户分页列表：买家（订单维度） × 买家（明细利润维度） × 买家（售后维度） 三张派生表一次 JOIN -->
+    <select id="selectDealUserPageBySeller" resultType="map">
+        SELECT t.userId                                     AS userId,
+               u.nickname                                   AS nickname,
+               u.avatar_url                                 AS avatarUrl,
+               t.orderCount                                 AS orderCount,
+               t.salesAmount                                AS salesAmount,
+               t.pendingShipment                            AS pendingShipment,
+               t.shipped                                    AS shipped,
+               COALESCE(g.profitAmount, 0)                  AS profitAmount,
+               COALESCE(r.afterSalesCount, 0)               AS afterSalesCount,
+               COALESCE(r.refundAmount, 0)                  AS refundAmount
+        FROM (
+            <!-- 订单维度：窗口内该买家已支付订单数 / 成交额 / 待发货 / 已发货 -->
+            SELECT o.user_id                                          AS userId,
+                   COUNT(*)                                           AS orderCount,
+                   COALESCE(SUM(o.total_amount), 0)                   AS salesAmount,
+                   SUM(CASE WHEN o.order_status = 1 THEN 1 ELSE 0 END) AS pendingShipment,
+                   SUM(CASE WHEN o.order_status IN (2, 3) OR o.ship_time IS NOT NULL THEN 1 ELSE 0 END) AS shipped
+            FROM order_info o
+            WHERE o.deleted = 0 AND o.seller_id = #{sellerId}
+              AND o.pay_status IN (1, 2, 3) AND o.pay_time IS NOT NULL
+              AND o.order_status NOT IN (0, 4, 15, 16)
+              AND o.pay_time &gt;= #{startTime} AND o.pay_time &lt; #{endTime}
+            GROUP BY o.user_id
+        ) t
+        <!-- 明细维度：利润 = 商品成交额 - 拿货价成本（数量 × 拿货价；price1 是 varchar，用 price1_num） -->
+        LEFT JOIN (
+            SELECT o2.user_id AS userId,
+                   COALESCE(SUM(oi.total_amount), 0)
+                   - COALESCE(SUM(oi.quantity * COALESCE(sp.price1_num, CAST(NULLIF(sp.price1, '') AS DECIMAL(12, 2)), 0)), 0) AS profitAmount
+            FROM order_item oi
+            JOIN order_info o2 ON o2.order_no = oi.order_no
+            LEFT JOIN sys_product sp ON sp.id = oi.product_id
+            WHERE o2.deleted = 0 AND o2.seller_id = #{sellerId}
+              AND o2.pay_status IN (1, 2, 3) AND o2.pay_time IS NOT NULL
+              AND o2.order_status NOT IN (0, 4, 15, 16)
+              AND o2.pay_time &gt;= #{startTime} AND o2.pay_time &lt; #{endTime}
+            GROUP BY o2.user_id
+        ) g ON g.userId = t.userId
+        <!-- 售后维度：窗口内该买家提交的售后单数（create_time 归窗口）与退款成功金额（refund_time 归窗口） -->
+        LEFT JOIN (
+            SELECT r.user_id AS userId,
+                   SUM(CASE WHEN r.create_time &gt;= #{startTime} AND r.create_time &lt; #{endTime}
+                            THEN 1 ELSE 0 END) AS afterSalesCount,
+                   COALESCE(SUM(CASE WHEN r.refund_status = 3
+                                      AND r.refund_time &gt;= #{startTime} AND r.refund_time &lt; #{endTime}
+                                     THEN r.refund_amount ELSE 0 END), 0) AS refundAmount
+            FROM refund_order r
+            WHERE r.seller_id = #{sellerId}
+              AND (
+                    (r.create_time &gt;= #{startTime} AND r.create_time &lt; #{endTime})
+                    OR (r.refund_status = 3 AND r.refund_time &gt;= #{startTime} AND r.refund_time &lt; #{endTime})
+                  )
+            GROUP BY r.user_id
+        ) r ON r.userId = t.userId
+        LEFT JOIN sys_user u ON u.id = t.userId
+        ORDER BY t.salesAmount DESC, t.orderCount DESC, t.userId ASC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+</mapper>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.product.mapper.ShopSyncRuleMapper">
+
+    <!-- 管理后台 - 分页查询同步规则，关联 sys_user 获取昵称，支持关键词跨表模糊搜索 -->
+    <select id="selectSyncRulesWithUser" resultType="com.example.ht.product.entity.ShopSyncRule">
+        SELECT r.*
+        FROM shop_sync_rule r
+        LEFT JOIN sys_user u ON r.user_id = u.id
+        WHERE 1 = 1
+        <if test="keyword != null and keyword != ''">
+            AND (
+                u.nickname LIKE CONCAT('%', #{keyword}, '%')
+                OR r.source_shop_name LIKE CONCAT('%', #{keyword}, '%')
+                OR CAST(r.user_id AS CHAR) LIKE CONCAT('%', #{keyword}, '%')
+                OR CAST(r.source_shop_id AS CHAR) LIKE CONCAT('%', #{keyword}, '%')
+                OR CAST(r.id AS CHAR) LIKE CONCAT('%', #{keyword}, '%')
+            )
+        </if>
+        <if test="syncStatus != null">
+            AND r.sync_status = #{syncStatus}
+        </if>
+        ORDER BY r.create_time DESC
+    </select>
+
+    <select id="selectTaskRuleIdsByShops" resultType="java.lang.Long">
+        SELECT r.id
+        FROM shop_sync_rule r
+        LEFT JOIN sys_user source ON source.id = r.source_shop_id
+        LEFT JOIN sys_user target ON target.id = r.user_id
+        WHERE 1 = 1
+        <if test="shopA != null and shopA != ''">
+            AND (
+                CAST(r.source_shop_id AS CHAR) = #{shopA}
+                OR source.username LIKE CONCAT('%', #{shopA}, '%')
+                OR source.nickname LIKE CONCAT('%', #{shopA}, '%')
+                OR r.source_shop_name LIKE CONCAT('%', #{shopA}, '%')
+            )
+        </if>
+        <if test="shopB != null and shopB != ''">
+            AND (
+                CAST(r.user_id AS CHAR) = #{shopB}
+                OR target.username LIKE CONCAT('%', #{shopB}, '%')
+                OR target.nickname LIKE CONCAT('%', #{shopB}, '%')
+            )
+        </if>
+        ORDER BY r.id
+    </select>
+
+</mapper>

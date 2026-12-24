@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS `push_log` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT NOT NULL COMMENT '推送者用户ID',
+    `push_type` VARCHAR(50) DEFAULT NULL COMMENT '推送类型：NEW_PRODUCT等',
+    `product_ids` TEXT COMMENT '关联商品ID列表',
+    `product_count` INT DEFAULT 0 COMMENT '商品数量',
+    `subscriber_count` INT DEFAULT 0 COMMENT '订阅者总数',
+    `success_count` INT DEFAULT 0 COMMENT '成功发送数',
+    `fail_count` INT DEFAULT 0 COMMENT '失败数',
+    `status` INT DEFAULT 1 COMMENT '状态：1-成功 0-失败 2-部分成功',
+    `visibility` INT DEFAULT 2 COMMENT '可见性',
+    `remark` VARCHAR(500) COMMENT '备注',
+    `push_time` DATETIME COMMENT '推送时间',
+    `expire_time` DATETIME COMMENT '过期时间',
+    `notify_count` INT DEFAULT 0 COMMENT '通知数',
+    `notify_success_count` INT DEFAULT 0 COMMENT '通知成功数',
+    `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_user_id` (`user_id`),
+    KEY `idx_create_time` (`create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='推送日志表';

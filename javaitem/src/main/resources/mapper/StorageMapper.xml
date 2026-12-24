@@ -1,0 +1,820 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.storage.mapper.StorageMapper">
+    <!-- 已用空间按图片文件字节计。不要对 sys_product.description 做 LENGTH()：
+      万级商品会把 TEXT 全读一遍，撞上 default-statement-timeout(30s)，发品事务连接被掐断。 -->
+    <select id="sumUserStorageBytes" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(size_bytes), 0)
+        FROM sys_doc
+        WHERE owner_user_id = #{userId}
+          AND deleted = 0
+          AND status = 1
+          AND source_type = 3
+    </select>
+    <!--
+      云空间概览唯一聚合入口：总量/图片/视频字节与数量一次扫完。
+      旧实现拆成 4 条 SQL 重复扫 sys_doc，大账号（300 万+ 行）直接超时。
+
+      口径：全量文档（不限来源），搬家/一键转发的外链素材同样计入云空间。
+      外链记录写入时 size_bytes 为 NULL、ext 为 NULL，mime_type 只存裸扩展名（jpg/mp4），
+      因此这里做两件事：
+        1) 类型判定同时认 mime_type 的裸扩展名，否则外链永远归不进图片/视频；
+        2) 缺失字节按类型估算：图片 30KB(30720)、视频 2.4MB(2516582)，其余按 0。
+      已有真实 size_bytes 的记录一律用真实值，不被估算覆盖。
+    -->
+    <sql id="docIsImage">
+        (mime_type LIKE 'image/%'
+         OR LOWER(COALESCE(NULLIF(ext, ''), mime_type, '')) IN
+            ('jpg','jpeg','png','gif','webp','bmp','heic','heif','avif','svg','ico','tiff','tif'))
+    </sql>
+    <sql id="docIsVideo">
+        (mime_type LIKE 'video/%'
+         OR LOWER(COALESCE(NULLIF(ext, ''), mime_type, '')) IN
+            ('mp4','mov','avi','mkv','flv','wmv','m4v','webm','3gp','mpeg','mpg','rmvb'))
+    </sql>
+    <select id="selectUserStorageAggregate" resultType="java.util.Map">
+        SELECT
+            COALESCE(SUM(CASE
+                WHEN <include refid="docIsImage"/> THEN COALESCE(size_bytes, 30720)
+                WHEN <include refid="docIsVideo"/> THEN COALESCE(size_bytes, 2516582)
+                ELSE COALESCE(size_bytes, 0)
+            END), 0) AS totalBytes,
+            COALESCE(SUM(CASE WHEN <include refid="docIsImage"/>
+                THEN COALESCE(size_bytes, 30720) ELSE 0 END), 0) AS imageBytes,
+            COALESCE(SUM(CASE WHEN <include refid="docIsVideo"/>
+                THEN COALESCE(size_bytes, 2516582) ELSE 0 END), 0) AS videoBytes,
+            COALESCE(SUM(CASE WHEN <include refid="docIsImage"/> THEN 1 ELSE 0 END), 0) AS imageCount,
+            COALESCE(SUM(CASE WHEN <include refid="docIsVideo"/> THEN 1 ELSE 0 END), 0) AS videoCount
+        FROM sys_doc
+        WHERE owner_user_id = #{userId}
+          AND deleted = 0
+          AND status = 1
+    </select>
+
+    <!-- 计算正在使用的图片空间（被上架商品关联） -->
+    <select id="sumInUseStorageBytes" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(DISTINCT d.size_bytes), 0)
+        FROM sys_doc d
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND EXISTS (
+              SELECT 1 FROM sys_product_doc_index idx
+              INNER JOIN sys_product p ON p.id = idx.product_id
+              WHERE idx.doc_id = d.id
+                AND p.deleted = 0
+                AND p.status = 1
+                AND p.create_user_id = #{userId}
+          )
+    </select>
+
+    <!-- 查询N个月前的可清理图片 -->
+    <select id="selectOldMonthsImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            d.sha256 as sha256,
+            p2.id as productId,
+            CASE
+                WHEN p2.name IS NOT NULL AND p2.name != '' THEN p2.name
+                WHEN p2.description IS NOT NULL AND p2.description != '' THEN SUBSTRING_INDEX(p2.description, '\n', 1)
+                ELSE NULL
+            END as productName,
+            p2.price as productPrice,
+            p2.status as productStatus,
+            p2.deleted as productDeleted,
+            p2.update_time as productUpdateTime
+        FROM sys_doc d
+        LEFT JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        LEFT JOIN sys_product p2 ON p2.id = idx.product_id AND p2.create_user_id = #{userId}
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND d.create_time &lt; DATE_SUB(NOW(), INTERVAL #{months} MONTH)
+        ORDER BY d.create_time DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 统计N个月前的可清理图片 -->
+    <select id="countOldMonthsImages" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(d.size_bytes), 0) as sizeBytes
+        FROM sys_doc d
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND d.create_time &lt; DATE_SUB(NOW(), INTERVAL #{months} MONTH)
+    </select>
+
+    <!-- 查询含视频的文件（展示所有视频） -->
+    <select id="selectVideoFiles" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            p2.id as productId,
+            CASE WHEN p2.name IS NOT NULL AND p2.name != '' THEN p2.name WHEN p2.description IS NOT NULL AND p2.description != '' THEN SUBSTRING_INDEX(p2.description, '\n', 1) ELSE NULL END as productName,
+            p2.price as productPrice,
+            p2.status as productStatus,
+            p2.deleted as productDeleted,
+            p2.update_time as productUpdateTime
+        FROM sys_doc d
+        LEFT JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        LEFT JOIN sys_product p2 ON p2.id = idx.product_id AND p2.create_user_id = #{userId}
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND d.mime_type LIKE 'video/%'
+        ORDER BY d.size_bytes DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 统计含视频的文件 -->
+    <select id="countVideoFiles" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(d.size_bytes), 0) as sizeBytes
+        FROM sys_doc d
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND d.mime_type LIKE 'video/%'
+    </select>
+
+    <!-- 查询用户商品的图片（含上架、下架和已删除） -->
+    <select id="selectDelistedProductImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            p.id as productId,
+            CASE WHEN p.name IS NOT NULL AND p.name != '' THEN p.name WHEN p.description IS NOT NULL AND p.description != '' THEN SUBSTRING_INDEX(p.description, '\n', 1) ELSE NULL END as productName,
+            p.price as productPrice,
+            p.status as productStatus,
+            p.deleted as productDeleted,
+            p.update_time as productUpdateTime
+        FROM sys_doc d
+        INNER JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        INNER JOIN sys_product p ON p.id = idx.product_id
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND p.create_user_id = #{userId}
+        ORDER BY d.size_bytes DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 统计用户商品的图片（含上架、下架和已删除） -->
+    <select id="countDelistedProductImages" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(sub.size_bytes), 0) as sizeBytes
+        FROM (
+            SELECT DISTINCT d.id, d.size_bytes
+            FROM sys_doc d
+            INNER JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+            INNER JOIN sys_product p ON p.id = idx.product_id
+            WHERE d.owner_user_id = #{userId}
+              AND d.deleted = 0
+              AND d.status = 1
+              AND d.source_type = 3
+              AND p.create_user_id = #{userId}
+        ) sub
+    </select>
+
+    <!--
+      分页只取主键，避免把 spec_list/image_list 等大 JSON 字段带进 filesort。
+      候选集合改为一次性物化的派生表半连接：原写法 EXISTS 内嵌 JOIN 无法被 MySQL 转成半连接，
+      会退化成每行一次相关子查询，10s 级耗时主要来自这里。旧候选条件（含已删除商品）保持不变。
+    -->
+    <select id="selectCleanupProductIds" resultType="java.lang.Long">
+        SELECT p.id
+        FROM sys_product p
+        INNER JOIN (
+            SELECT DISTINCT idx.product_id
+            FROM sys_doc d
+            INNER JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+            WHERE d.owner_user_id = #{userId}
+              AND d.deleted = 0
+              AND d.status = 1
+              AND d.source_type = 3
+        ) cd ON cd.product_id = p.id
+        WHERE p.create_user_id = #{userId}
+        <!-- 分类口径只筛商品，不筛文档：转存/搬家统计口径同样是该商品的全部文档 -->
+        <if test="categoryType == 'transferred'">
+            AND p.source_type IN (2, 3, 4)
+        </if>
+        <if test="categoryType == 'moved'">
+            AND p.source_type = 1
+        </if>
+        ORDER BY p.is_pinned DESC,
+        <choose>
+            <when test="sortType == 'created'">p.create_time DESC, p.id DESC</when>
+            <otherwise>p.update_time DESC, p.create_time DESC, p.id DESC</otherwise>
+        </choose>
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 按主键回表取完整商品，顺序由 Java 侧按 ID 列表还原，不再重复排序。 -->
+    <select id="selectCleanupProductsByIds" resultType="com.example.ht.product.entity.Product">
+        SELECT
+            p.id, p.create_user_id AS createUserId, p.name, p.description,
+            p.create_time AS createTime, p.update_time AS updateTime,
+            p.is_pinned AS isPinned, p.status, p.deleted,
+            p.main_image AS mainImage, p.main_image_doc_id AS mainImageDocId,
+            p.image_list AS imageList, p.image_doc_ids AS imageDocIds,
+            p.source_type AS sourceType, p.source_product_id AS sourceProductId,
+            p.price, p.price_num AS priceNum, p.price_type AS priceType,
+            p.price1, p.price1_num AS price1Num, p.price1_type AS price1Type,
+            p.price2, p.price2_num AS price2Num, p.price2_type AS price2Type,
+            p.price3, p.price3_num AS price3Num, p.price3_type AS price3Type,
+            p.price4, p.price4_num AS price4Num, p.price4_type AS price4Type,
+            p.price_range_type AS priceRangeType, p.price_rule AS priceRule,
+            p.spec_list AS specList, p.spec_detail_list AS specDetailList, p.inventory,
+            p.category_list AS categoryList, p.category_id AS categoryId, p.source_list AS sourceList,
+            p.barcode, p.product_code AS productCode, p.weight,
+            p.remark, p.remark_type AS remarkType,
+            p.delivery_method AS deliveryMethod, p.fixed_price AS fixedPrice
+        FROM sys_product p
+        WHERE p.create_user_id = #{userId}
+          AND p.id IN
+          <foreach collection="productIds" item="productId" open="(" separator="," close=")">
+              #{productId}
+          </foreach>
+    </select>
+
+    <!-- 商品与 docId 去重后取全量；区间价留在商品 string 投影，不映射旧 DTO 的 BigDecimal。 -->
+    <select id="selectCleanupDocsByProductIds" resultType="com.example.ht.storage.dto.CleanupProductPageDTO$DocRow">
+        SELECT DISTINCT
+            d.id AS docId, d.original_name AS fileName, d.size_bytes AS sizeBytes,
+            d.mime_type AS mimeType, d.ext AS ext, d.create_time AS createTime,
+            p.id AS productId,
+            CASE WHEN p.name IS NOT NULL AND p.name != '' THEN p.name WHEN p.description IS NOT NULL AND p.description != '' THEN SUBSTRING_INDEX(p.description, '\n', 1) ELSE NULL END AS productName,
+            p.status AS productStatus, p.deleted AS productDeleted,
+            p.update_time AS productUpdateTime
+        FROM sys_product_doc_index idx
+        INNER JOIN sys_doc d ON d.id = idx.doc_id
+        INNER JOIN sys_product p ON p.id = idx.product_id
+        WHERE idx.product_id IN
+          <foreach collection="productIds" item="productId" open="(" separator="," close=")">
+              #{productId}
+          </foreach>
+          AND d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND p.create_user_id = #{userId}
+        ORDER BY p.id DESC, d.id DESC
+    </select>
+
+    <select id="selectTransferredProductImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            p.id as productId,
+            CASE WHEN p.name IS NOT NULL AND p.name != '' THEN p.name WHEN p.description IS NOT NULL AND p.description != '' THEN SUBSTRING_INDEX(p.description, '\n', 1) ELSE NULL END as productName,
+            p.price as productPrice,
+            p.status as productStatus,
+            p.deleted as productDeleted,
+            p.update_time as productUpdateTime
+        FROM sys_doc d
+        INNER JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        INNER JOIN sys_product p ON p.id = idx.product_id
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND p.create_user_id = #{userId}
+          AND p.source_type IN (2, 3, 4)
+        ORDER BY d.size_bytes DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countTransferredProductImages" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(sub.size_bytes), 0) as sizeBytes
+        FROM (
+            SELECT DISTINCT d.id, d.size_bytes
+            FROM sys_doc d
+            INNER JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+            INNER JOIN sys_product p ON p.id = idx.product_id
+            WHERE d.owner_user_id = #{userId}
+              AND d.deleted = 0
+              AND d.status = 1
+              AND d.source_type = 3
+              AND p.create_user_id = #{userId}
+              AND p.source_type IN (2, 3, 4)
+        ) sub
+    </select>
+
+    <select id="selectMovedProductImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            p.id as productId,
+            CASE WHEN p.name IS NOT NULL AND p.name != '' THEN p.name WHEN p.description IS NOT NULL AND p.description != '' THEN SUBSTRING_INDEX(p.description, '\n', 1) ELSE NULL END as productName,
+            p.price as productPrice,
+            p.status as productStatus,
+            p.deleted as productDeleted,
+            p.update_time as productUpdateTime
+        FROM sys_doc d
+        INNER JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        INNER JOIN sys_product p ON p.id = idx.product_id
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND p.create_user_id = #{userId}
+          AND p.source_type = 1
+        ORDER BY d.size_bytes DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countMovedProductImages" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(sub.size_bytes), 0) as sizeBytes
+        FROM (
+            SELECT DISTINCT d.id, d.size_bytes
+            FROM sys_doc d
+            INNER JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+            INNER JOIN sys_product p ON p.id = idx.product_id
+            WHERE d.owner_user_id = #{userId}
+              AND d.deleted = 0
+              AND d.status = 1
+              AND d.source_type = 3
+              AND p.create_user_id = #{userId}
+              AND p.source_type = 1
+        ) sub
+    </select>
+
+    <!-- 查询孤立商品图片（source_type=3但未关联任何商品，包括已删除商品） -->
+    <select id="selectOrphanImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime
+        FROM sys_doc d
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND NOT EXISTS (
+              SELECT 1 FROM sys_product_doc_index idx
+              INNER JOIN sys_product p ON p.id = idx.product_id
+              WHERE idx.doc_id = d.id
+                AND p.create_user_id = #{userId}
+          )
+        ORDER BY d.create_time ASC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 统计孤立商品图片 -->
+    <select id="countOrphanImages" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(d.size_bytes), 0) as sizeBytes
+        FROM sys_doc d
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND NOT EXISTS (
+              SELECT 1 FROM sys_product_doc_index idx
+              INNER JOIN sys_product p ON p.id = idx.product_id
+              WHERE idx.doc_id = d.id
+                AND p.create_user_id = #{userId}
+          )
+    </select>
+
+    <!-- 查询重复图片（排除保留的第一张，展示所有重复副本） -->
+    <select id="selectDuplicateImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        WITH duplicate_groups AS (
+            SELECT sha256, MIN(id) as keep_id
+            FROM sys_doc
+            WHERE owner_user_id = #{userId}
+              AND deleted = 0
+              AND status = 1
+              AND source_type = 3
+              AND sha256 IS NOT NULL
+              AND sha256 != ''
+            GROUP BY sha256
+            HAVING COUNT(*) > 1
+        )
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            d.sha256 as sha256,
+            p2.id as productId,
+            CASE WHEN p2.name IS NOT NULL AND p2.name != '' THEN p2.name WHEN p2.description IS NOT NULL AND p2.description != '' THEN SUBSTRING_INDEX(p2.description, '\n', 1) ELSE NULL END as productName,
+            p2.price as productPrice,
+            p2.status as productStatus,
+            p2.deleted as productDeleted,
+            p2.update_time as productUpdateTime
+        FROM sys_doc d
+        INNER JOIN duplicate_groups dg ON d.sha256 = dg.sha256
+        LEFT JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        LEFT JOIN sys_product p2 ON p2.id = idx.product_id AND p2.create_user_id = #{userId}
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+        ORDER BY d.sha256, d.create_time
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 统计重复图片 -->
+    <select id="countDuplicateImages" resultType="java.util.Map">
+        WITH duplicate_groups AS (
+            SELECT sha256, MIN(id) as keep_id
+            FROM sys_doc
+            WHERE owner_user_id = #{userId}
+              AND deleted = 0
+              AND status = 1
+              AND source_type = 3
+              AND sha256 IS NOT NULL
+              AND sha256 != ''
+            GROUP BY sha256
+            HAVING COUNT(*) > 1
+        )
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(d.size_bytes), 0) as sizeBytes
+        FROM sys_doc d
+        INNER JOIN duplicate_groups dg ON d.sha256 = dg.sha256
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+    </select>
+
+    <!-- 统计感知相似 + SHA256 完全相同的重复图片（合并查询） -->
+    <select id="countPerceptualDuplicateImages" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(sub.size_bytes), 0) as sizeBytes
+        FROM (
+            SELECT DISTINCT d.id, d.size_bytes
+            FROM sys_doc d
+            WHERE d.owner_user_id = #{userId}
+              AND d.deleted = 0
+              AND d.status = 1
+              AND d.source_type = 3
+              AND (
+                (d.phash IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM sys_doc d2
+                    WHERE d2.owner_user_id = #{userId}
+                      AND d2.deleted = 0 AND d2.status = 1 AND d2.source_type = 3
+                      AND d2.phash IS NOT NULL AND d2.id != d.id
+                      AND BIT_COUNT(d.phash ^ d2.phash) &lt;= #{threshold}
+                ))
+                OR
+                (d.sha256 IS NOT NULL AND d.sha256 != '' AND EXISTS (
+                    SELECT 1 FROM sys_doc d2
+                    WHERE d2.owner_user_id = #{userId}
+                      AND d2.deleted = 0 AND d2.status = 1 AND d2.source_type = 3
+                      AND d2.sha256 = d.sha256 AND d2.id != d.id
+                ))
+              )
+        ) sub
+    </select>
+
+    <!-- 查询感知相似 + SHA256 完全相同的重复图片（合并查询，按 phash/sha256 排序便于分组） -->
+    <select id="selectPerceptualDuplicateImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            d.sha256 as sha256,
+            d.phash as phash,
+            p2.id as productId,
+            CASE WHEN p2.name IS NOT NULL AND p2.name != '' THEN p2.name
+                 WHEN p2.description IS NOT NULL AND p2.description != ''
+                 THEN SUBSTRING_INDEX(p2.description, '\n', 1)
+                 ELSE NULL END as productName,
+            p2.price as productPrice,
+            p2.status as productStatus,
+            p2.deleted as productDeleted,
+            p2.update_time as productUpdateTime
+        FROM sys_doc d
+        LEFT JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        LEFT JOIN sys_product p2 ON p2.id = idx.product_id AND p2.create_user_id = #{userId}
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND (
+            (d.phash IS NOT NULL AND EXISTS (
+                SELECT 1 FROM sys_doc d2
+                WHERE d2.owner_user_id = #{userId}
+                  AND d2.deleted = 0 AND d2.status = 1 AND d2.source_type = 3
+                  AND d2.phash IS NOT NULL AND d2.id != d.id
+                  AND BIT_COUNT(d.phash ^ d2.phash) &lt;= #{threshold}
+            ))
+            OR
+            (d.sha256 IS NOT NULL AND d.sha256 != '' AND EXISTS (
+                SELECT 1 FROM sys_doc d2
+                WHERE d2.owner_user_id = #{userId}
+                  AND d2.deleted = 0 AND d2.status = 1 AND d2.source_type = 3
+                  AND d2.sha256 = d.sha256 AND d2.id != d.id
+            ))
+          )
+        ORDER BY
+            CASE WHEN d.phash IS NOT NULL THEN 0 ELSE 1 END,
+            d.phash, d.sha256, d.create_time
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 查重候选行：只取哈希与大小，不连商品表、不做两两比对。
+         重复分组改在 Java 侧完成（见 UserStorageServiceImpl#computeDuplicateSnapshot），
+         避免原来 n² 相关子查询在进入页面时把接口拖到数秒。 -->
+    <select id="selectDuplicateCandidates" resultType="com.example.ht.storage.dto.DuplicateCandidateDTO">
+        SELECT
+            d.id as docId,
+            d.phash as phash,
+            d.sha256 as sha256,
+            d.size_bytes as sizeBytes,
+            d.create_time as createTime
+        FROM sys_doc d
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND (
+            d.phash IS NOT NULL
+            OR (d.sha256 IS NOT NULL AND d.sha256 != '')
+          )
+        ORDER BY d.create_time, d.id
+    </select>
+
+    <!-- 按 docId 批量取清理明细（分页/按组清理共用），顺序由调用方按 docId 列表重排 -->
+    <select id="selectCleanupImageRowsByIds" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            d.sha256 as sha256,
+            d.phash as phash,
+            p2.id as productId,
+            CASE WHEN p2.name IS NOT NULL AND p2.name != '' THEN p2.name
+                 WHEN p2.description IS NOT NULL AND p2.description != ''
+                 THEN SUBSTRING_INDEX(p2.description, '\n', 1)
+                 ELSE NULL END as productName,
+            p2.price as productPrice,
+            p2.status as productStatus,
+            p2.deleted as productDeleted,
+            p2.update_time as productUpdateTime
+        FROM sys_doc d
+        LEFT JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        LEFT JOIN sys_product p2 ON p2.id = idx.product_id AND p2.create_user_id = #{userId}
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND d.id IN
+        <foreach item="docId" collection="docIds" open="(" separator="," close=")">
+            #{docId}
+        </foreach>
+    </select>
+
+    <!-- 查询图片是否被上架商品使用 -->
+    <select id="selectInUseDocIds" resultType="java.lang.Long">
+        SELECT DISTINCT d.id
+        FROM sys_doc d
+        WHERE d.id IN
+        <foreach item="docId" collection="docIds" open="(" separator="," close=")">
+            #{docId}
+        </foreach>
+          AND d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+          AND EXISTS (
+              SELECT 1 FROM sys_product_doc_index idx
+              INNER JOIN sys_product p ON p.id = idx.product_id
+              WHERE idx.doc_id = d.id
+                AND p.deleted = 0 AND p.status = 1
+                AND p.create_user_id = #{userId}
+          )
+    </select>
+
+    <!-- 查询上游已下架的转存商品图片（从用户商品出发反向 JOIN，避免全量扫描 shop_sync_log） -->
+    <select id="selectUpstreamDelistedImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            sp.id as productId,
+            CASE WHEN sp.name IS NOT NULL AND sp.name != '' THEN sp.name WHEN sp.description IS NOT NULL AND sp.description != '' THEN SUBSTRING_INDEX(sp.description, '\n', 1) ELSE NULL END as productName,
+            sp.price as productPrice,
+            sp.status as productStatus,
+            sp.deleted as productDeleted,
+            sp.update_time as productUpdateTime
+        FROM sys_product sp FORCE INDEX(idx_user_del_mvi)
+        STRAIGHT_JOIN shop_sync_log log ON log.new_product_id = sp.id
+            AND log.sync_type = 1
+            AND log.status = 2
+        STRAIGHT_JOIN sys_product source ON source.id = log.source_product_id
+            AND (source.status = 2 OR source.deleted = 1)
+        STRAIGHT_JOIN sys_product_doc_index idx ON idx.product_id = sp.id
+        STRAIGHT_JOIN sys_doc d ON d.id = idx.doc_id
+            AND d.owner_user_id = #{userId}
+            AND d.deleted = 0
+            AND d.status = 1
+            AND d.source_type = 3
+        WHERE sp.create_user_id = #{userId}
+          AND sp.deleted = 0
+        ORDER BY d.size_bytes DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 统计上游已下架的转存商品图片（从用户商品出发反向 JOIN，避免全量扫描 shop_sync_log） -->
+    <select id="countUpstreamDelistedImages" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(sub.size_bytes), 0) as sizeBytes
+        FROM (
+            SELECT DISTINCT d.id, d.size_bytes
+            FROM sys_product sp FORCE INDEX(idx_user_del_mvi)
+            STRAIGHT_JOIN shop_sync_log log ON log.new_product_id = sp.id
+                AND log.sync_type = 1
+                AND log.status = 2
+            STRAIGHT_JOIN sys_product source ON source.id = log.source_product_id
+                AND (source.status = 2 OR source.deleted = 1)
+            STRAIGHT_JOIN sys_product_doc_index idx ON idx.product_id = sp.id
+            STRAIGHT_JOIN sys_doc d ON d.id = idx.doc_id
+                AND d.owner_user_id = #{userId}
+                AND d.deleted = 0
+                AND d.status = 1
+                AND d.source_type = 3
+            WHERE sp.create_user_id = #{userId}
+              AND sp.deleted = 0
+        ) sub
+    </select>
+
+    <!-- 查询近N个月无浏览的商品图片（包含所有状态商品） -->
+    <select id="selectNoViewImages" resultType="com.example.ht.storage.dto.CleanupImageDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.original_name as fileName,
+            d.size_bytes as sizeBytes,
+            d.mime_type as mimeType,
+            d.create_time as createTime,
+            p.id as productId,
+            CASE WHEN p.name IS NOT NULL AND p.name != '' THEN p.name WHEN p.description IS NOT NULL AND p.description != '' THEN SUBSTRING_INDEX(p.description, '\n', 1) ELSE NULL END as productName,
+            p.price as productPrice,
+            p.status as productStatus,
+            p.deleted as productDeleted,
+            p.update_time as productUpdateTime
+        FROM sys_product p
+        JOIN sys_product_doc_index idx ON idx.product_id = p.id
+        JOIN sys_doc d ON d.id = idx.doc_id
+            AND d.owner_user_id = #{userId}
+            AND d.deleted = 0
+            AND d.status = 1
+            AND d.source_type = 3
+        WHERE p.create_user_id = #{userId}
+          AND (
+              (p.last_view_time IS NOT NULL AND p.last_view_time &lt; DATE_SUB(NOW(), INTERVAL #{months} MONTH))
+              OR (p.last_view_time IS NULL AND p.create_time &lt; DATE_SUB(NOW(), INTERVAL #{months} MONTH))
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM sys_product_doc_index idx2
+              INNER JOIN sys_product p2 ON p2.id = idx2.product_id
+              WHERE idx2.doc_id = d.id
+                AND p2.create_user_id = #{userId}
+                AND p2.id != p.id
+                AND p2.last_view_time IS NOT NULL
+                AND p2.last_view_time &gt;= DATE_SUB(NOW(), INTERVAL #{months} MONTH)
+          )
+        ORDER BY d.size_bytes DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- 统计近N个月无浏览的商品图片 -->
+    <select id="countNoViewImages" resultType="java.util.Map">
+        SELECT
+            COUNT(*) as fileCount,
+            COALESCE(SUM(sub.size_bytes), 0) as sizeBytes
+        FROM (
+            SELECT DISTINCT d.id, d.size_bytes
+            FROM sys_product p
+            JOIN sys_product_doc_index idx ON idx.product_id = p.id
+            JOIN sys_doc d ON d.id = idx.doc_id
+                AND d.owner_user_id = #{userId}
+                AND d.deleted = 0
+                AND d.status = 1
+                AND d.source_type = 3
+            WHERE p.create_user_id = #{userId}
+              AND (
+                  (p.last_view_time IS NOT NULL AND p.last_view_time &lt; DATE_SUB(NOW(), INTERVAL #{months} MONTH))
+                  OR (p.last_view_time IS NULL AND p.create_time &lt; DATE_SUB(NOW(), INTERVAL #{months} MONTH))
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM sys_product_doc_index idx2
+                  INNER JOIN sys_product p2 ON p2.id = idx2.product_id
+                  WHERE idx2.doc_id = d.id
+                    AND p2.create_user_id = #{userId}
+                    AND p2.id != p.id
+                    AND p2.last_view_time IS NOT NULL
+                    AND p2.last_view_time &gt;= DATE_SUB(NOW(), INTERVAL #{months} MONTH)
+              )
+        ) sub
+    </select>
+
+    <!-- 统计用户商品图片数量 -->
+    <select id="countUserImages" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM sys_doc
+        WHERE owner_user_id = #{userId}
+          AND deleted = 0
+          AND status = 1
+          AND source_type = 3
+          AND mime_type LIKE 'image/%'
+    </select>
+
+    <!-- 统计用户商品视频数量 -->
+    <select id="countUserVideos" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM sys_doc
+        WHERE owner_user_id = #{userId}
+          AND deleted = 0
+          AND status = 1
+          AND source_type = 3
+          AND mime_type LIKE 'video/%'
+    </select>
+
+    <!-- 查询指定商品关联的图片ID列表 -->
+    <select id="selectDocIdsByProductIds" resultType="java.lang.Long">
+        SELECT DISTINCT d.id
+        FROM sys_doc d
+        JOIN sys_product p ON p.create_user_id = #{userId}
+            AND p.deleted = 0
+            AND p.id IN
+            <foreach item="pid" collection="productIds" open="(" separator="," close=")">
+                #{pid}
+            </foreach>
+        JOIN sys_product_doc_index idx ON idx.product_id = p.id AND idx.doc_id = d.id
+        WHERE d.owner_user_id = #{userId}
+          AND d.deleted = 0
+          AND d.status = 1
+          AND d.source_type = 3
+    </select>
+
+    <!-- 根据docId列表查询关联的商品信息（用于回收站展示，忽略sys_doc的deleted状态） -->
+    <select id="selectProductInfoByDocIds" resultType="com.example.ht.storage.dto.RecycleBinProductInfoDTO">
+        SELECT DISTINCT
+            d.id as docId,
+            d.mime_type as mimeType,
+            p.id as productId,
+            CASE
+                WHEN p.name IS NOT NULL AND p.name != '' THEN p.name
+                WHEN p.description IS NOT NULL AND p.description != '' THEN SUBSTRING_INDEX(p.description, '\n', 1)
+                ELSE NULL
+            END as productName,
+            p.price as productPrice,
+            p.status as productStatus,
+            p.deleted as productDeleted
+        FROM sys_doc d
+        LEFT JOIN sys_product_doc_index idx ON idx.doc_id = d.id
+        LEFT JOIN sys_product p ON p.id = idx.product_id AND p.create_user_id = #{userId}
+        WHERE d.id IN
+        <foreach item="docId" collection="docIds" open="(" separator="," close=")">
+            #{docId}
+        </foreach>
+          AND d.owner_user_id = #{userId}
+    </select>
+
+</mapper>

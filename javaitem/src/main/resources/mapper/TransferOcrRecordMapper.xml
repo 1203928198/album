@@ -1,0 +1,258 @@
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.ocr.mapper.TransferOcrRecordMapper">
+
+    <resultMap id="OcrRecordMap" type="com.example.ht.ocr.entity.OcrRecord">
+        <id property="id" column="id"/>
+        <result property="productId" column="product_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="productType" column="product_type"/>
+        <result property="ocrType" column="ocr_type"/>
+        <result property="ocrStatus" column="ocr_status"/>
+        <result property="sourceImageUrl" column="source_image_url"/>
+        <result property="sourceText" column="source_text"/>
+        <result property="ocrResultJson" column="ocr_result_json"/>
+        <result property="ocrErrorMsg" column="ocr_error_msg"/>
+        <result property="hitContact" column="hit_contact"/>
+        <result property="hitPrice" column="hit_price"/>
+        <result property="recognizeTime" column="recognize_time"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <!-- 用户统计先按 user_id 汇总，避免每条任务重复关联用户及计算状态。 -->
+    <sql id="userStatsAggregate">
+        SELECT r.user_id,
+               COUNT(CASE WHEN r.ocr_status = 'pending' OR r.ocr_status IS NULL THEN 1 END) AS pendingProducts,
+               COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) AS recognizedProducts,
+               COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) AS failedProducts,
+               MAX(r.update_time) AS lastRecognizeTime
+        FROM ocr_task r
+        WHERE r.product_type IN ('auto_transfer', 'batch_transfer', 'single_transfer')
+        <if test="startTime != null">AND r.update_time &gt;= #{startTime}</if>
+        <if test="endTime != null">AND r.update_time &lt;= #{endTime}</if>
+        GROUP BY r.user_id
+        <if test="status == 'has_failed'">
+            HAVING COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) > 0
+        </if>
+        <if test="status == 'has_pending'">
+            HAVING COUNT(CASE WHEN (r.ocr_status = 'pending' OR r.ocr_status IS NULL) THEN 1 END) > 0
+                AND COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) = 0
+        </if>
+        <if test="status == 'partial'">
+            HAVING COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) > 0
+                AND (COUNT(CASE WHEN (r.ocr_status = 'pending' OR r.ocr_status IS NULL) THEN 1 END) > 0
+                     OR COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) > 0)
+        </if>
+        <if test="status == 'all_recognized'">
+            HAVING COUNT(CASE WHEN (r.ocr_status = 'pending' OR r.ocr_status IS NULL) THEN 1 END) = 0
+                AND COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) = 0
+        </if>
+    </sql>
+
+    <select id="selectUsersWithStats" resultType="java.util.Map">
+        SELECT
+            u.id AS userId,
+            u.username,
+            u.nickname,
+            u.avatar_url AS avatar,
+            CASE
+                WHEN u.phone IS NOT NULL AND LENGTH(u.phone) >= 7
+                THEN CONCAT(LEFT(u.phone, 3), '****', RIGHT(u.phone, 4))
+                ELSE u.phone
+            END AS phone,
+            s.pendingProducts, s.recognizedProducts, s.failedProducts, s.lastRecognizeTime,
+            CASE
+                WHEN s.pendingProducts = 0 AND s.failedProducts = 0 THEN 'all_recognized'
+                WHEN s.failedProducts > 0 THEN 'has_failed'
+                WHEN s.pendingProducts > 0 AND s.recognizedProducts = 0 THEN 'has_pending'
+                WHEN s.recognizedProducts > 0 THEN 'partial'
+                ELSE 'has_pending'
+            END AS status
+        FROM (<include refid="userStatsAggregate"/>) s
+        INNER JOIN sys_user u ON u.id = s.user_id
+        WHERE u.deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND (u.username LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.nickname LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.phone LIKE CONCAT('%', #{keyword}, '%')
+                 OR CAST(u.id AS CHAR) LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        ORDER BY lastRecognizeTime DESC, u.id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="selectUsersWithStatsCount" resultType="int">
+        <choose>
+          <when test="status == 'has_failed' or status == 'has_pending' or status == 'partial' or status == 'all_recognized'">
+        SELECT COUNT(*) FROM (<include refid="userStatsAggregate"/>) s
+        INNER JOIN sys_user u ON u.id = s.user_id
+        WHERE u.deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND (u.username LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.nickname LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.phone LIKE CONCAT('%', #{keyword}, '%')
+                 OR CAST(u.id AS CHAR) LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+          </when>
+          <otherwise>
+            SELECT COUNT(*) FROM sys_user u WHERE u.deleted = 0
+            <if test="keyword != null and keyword != ''">
+                AND (u.username LIKE CONCAT('%', #{keyword}, '%')
+                     OR u.nickname LIKE CONCAT('%', #{keyword}, '%')
+                     OR u.phone LIKE CONCAT('%', #{keyword}, '%')
+                     OR CAST(u.id AS CHAR) LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <!-- 等值命中 (user_id, product_type) 索引；IN 在无匹配时只用 user_id，扫描整个用户任务。 -->
+            AND (
+                (SELECT 1 FROM ocr_task r WHERE r.user_id = u.id
+                 AND r.product_type = 'auto_transfer'
+                 <if test="startTime != null">AND r.update_time <![CDATA[>=]]> #{startTime}</if>
+                 <if test="endTime != null">AND r.update_time <![CDATA[<=]]> #{endTime}</if>
+                 LIMIT 1) IS NOT NULL
+                OR
+                (SELECT 1 FROM ocr_task r WHERE r.user_id = u.id
+                 AND r.product_type = 'batch_transfer'
+                 <if test="startTime != null">AND r.update_time <![CDATA[>=]]> #{startTime}</if>
+                 <if test="endTime != null">AND r.update_time <![CDATA[<=]]> #{endTime}</if>
+                 LIMIT 1) IS NOT NULL
+                OR
+                (SELECT 1 FROM ocr_task r WHERE r.user_id = u.id
+                 AND r.product_type = 'single_transfer'
+                 <if test="startTime != null">AND r.update_time <![CDATA[>=]]> #{startTime}</if>
+                 <if test="endTime != null">AND r.update_time <![CDATA[<=]]> #{endTime}</if>
+                 LIMIT 1) IS NOT NULL
+            )
+          </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectProductsWithUser" resultType="java.util.Map">
+        SELECT
+            r.id AS ocrTaskId,
+            r.product_id AS productId,
+            r.product_old_id AS sourceProductId,
+            r.product_name AS productName,
+            r.product_description AS description,
+            r.product_cover_image AS coverImage,
+            r.product_link AS productLink,
+            r.user_id AS userId,
+            u.username,
+            u.avatar_url AS userAvatar,
+            r.product_type AS productType,
+            r.ocr_type AS ocrType,
+            r.ocr_status AS ocrStatus,
+            r.fail_reason AS failReason,
+            r.update_time AS updateTime
+        FROM ocr_task r
+        LEFT JOIN sys_user u ON u.id = r.user_id AND u.deleted = 0
+        <where>
+            r.product_type IN ('auto_transfer', 'batch_transfer', 'single_transfer')
+            <if test="keyword != null and keyword != ''">
+                AND (CAST(r.product_id AS CHAR) LIKE CONCAT('%', #{keyword}, '%')
+                     OR r.product_name LIKE CONCAT('%', #{keyword}, '%')
+                     OR r.product_description LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="userId != null and userId != ''">
+                AND r.user_id = #{userId}
+            </if>
+            <if test="productType != null and productType != ''">
+                AND r.product_type = #{productType}
+            </if>
+            <if test="ocrType != null and ocrType != ''">
+                AND r.ocr_type = #{ocrType}
+            </if>
+        </where>
+        ORDER BY r.update_time DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="selectFilteredProductsWithUser" resultType="java.util.Map">
+        SELECT
+            r.id AS ocrTaskId,
+            r.product_id AS productId,
+            r.product_old_id AS sourceProductId,
+            r.product_name AS productName,
+            r.product_description AS description,
+            r.product_cover_image AS coverImage,
+            r.product_link AS productLink,
+            r.user_id AS userId,
+            u.username,
+            u.avatar_url AS userAvatar,
+            r.product_type AS productType,
+            r.ocr_type AS ocrType,
+            r.ocr_status AS ocrStatus,
+            r.fail_reason AS failReason,
+            r.update_time AS updateTime
+        FROM ocr_task r
+        LEFT JOIN sys_user u ON u.id = r.user_id AND u.deleted = 0
+        <where>
+            r.product_type IN ('auto_transfer', 'batch_transfer', 'single_transfer')
+            ${search.mapperSql}
+        </where>
+        ORDER BY r.update_time DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="selectProductsWithUserCount" resultType="int">
+        SELECT COUNT(*)
+        FROM ocr_task r
+        <where>
+            r.product_type IN ('auto_transfer', 'batch_transfer', 'single_transfer')
+            <if test="keyword != null and keyword != ''">
+                AND (CAST(r.product_id AS CHAR) LIKE CONCAT('%', #{keyword}, '%')
+                     OR r.product_name LIKE CONCAT('%', #{keyword}, '%')
+                     OR r.product_description LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="userId != null and userId != ''">
+                AND r.user_id = #{userId}
+            </if>
+            <if test="productType != null and productType != ''">
+                AND r.product_type = #{productType}
+            </if>
+            <if test="ocrType != null and ocrType != ''">
+                AND r.ocr_type = #{ocrType}
+            </if>
+        </where>
+    </select>
+
+    <select id="selectProductResults" resultType="java.util.Map">
+        SELECT t.id AS taskId, r.id, r.source_text AS sourceText,
+               r.source_image_url AS sourceImageUrl, r.ocr_result_json AS ocrResultJson,
+               r.ocr_error_msg AS ocrErrorMsg, r.ocr_status AS ocrStatus,
+               r.hit_contact AS hitContact, r.hit_price AS hitPrice, r.recognize_time AS recognizeTime
+        FROM ocr_task t
+        INNER JOIN ocr_record r ON r.user_id = t.user_id AND r.product_id = t.product_id
+             AND r.product_type = t.product_type AND r.ocr_type = t.ocr_type
+             AND JSON_UNQUOTE(JSON_EXTRACT(r.ocr_result_json, '$.taskId')) = CAST(t.id AS CHAR)
+        WHERE t.product_type IN ('auto_transfer', 'batch_transfer', 'single_transfer')
+          AND t.id IN
+        <foreach item="id" collection="taskIds" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY r.recognize_time DESC, r.id DESC
+    </select>
+
+    <select id="selectTrend" resultType="java.util.Map">
+        SELECT
+            DATE_FORMAT(r.create_time,
+                <choose>
+                    <when test="granularity == 'hour'">'%Y-%m-%d %H:00'</when>
+                    <otherwise>'%Y-%m-%d'</otherwise>
+                </choose>
+            ) AS timeLabel,
+            COUNT(*) AS total,
+            COUNT(CASE WHEN r.ocr_status = 'recognized' THEN 1 END) AS hit,
+            COUNT(CASE WHEN r.ocr_status = 'failed' THEN 1 END) AS fail
+        FROM ocr_task r
+        <where>
+            r.product_type IN ('auto_transfer', 'batch_transfer', 'single_transfer')
+            <if test="startTime != null">
+                AND r.create_time <![CDATA[>=]]> #{startTime}
+            </if>
+            <if test="endTime != null">
+                AND r.create_time <![CDATA[<=]]> #{endTime}
+            </if>
+        </where>
+        GROUP BY timeLabel
+        ORDER BY timeLabel ASC
+    </select>
+
+</mapper>

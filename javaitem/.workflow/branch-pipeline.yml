@@ -1,0 +1,94 @@
+version: '1.0'
+name: branch-pipeline
+displayName: BranchPipeline
+triggers:
+  trigger: manual
+  push:
+    branches:
+      include:
+        - .*
+      exclude:
+        - master
+stages:
+  - name: compile
+    displayName: 编译
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: build@maven
+        name: build_maven
+        displayName: Maven 构建
+        jdkVersion: 8
+        mavenVersion: 3.3.9
+        commands:
+          - mvn -B clean package -Dmaven.test.skip=true
+        artifacts:
+          - name: BUILD_ARTIFACT
+            path:
+              - ./target
+        strategy: {}
+      - step: publish@general_artifacts
+        name: publish_general_artifacts
+        displayName: 上传制品
+        dependArtifact: BUILD_ARTIFACT
+        artifactName: output
+        dependsOn: build_maven
+  - name: release
+    displayName: 发布
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: publish@release_artifacts
+        name: publish_release_artifacts
+        displayName: 发布
+        dependArtifact: output
+        version: 1.0.0.0
+        autoIncrement: true
+        strategy: {}
+  - name: stage-be826874
+    displayName: 主机部署
+    strategy: naturally
+    trigger: auto
+    executor: []
+    steps:
+      - step: rolling@agent
+        name: rolling_deploy
+        displayName: 主机滚动部署
+        hostGroupID:
+          ID: '1'
+          hostID:
+            - 06aa5f7c-2a60-4d01-95fb-7a6bbba2b31d
+        rollingNum: 1/2
+        deployArtifact:
+          - source: build
+            name: output
+            target: ~/gitee_go/deploy
+            dependArtifact: BUILD_ARTIFACT
+        script:
+          - cd ~/gitee_go/deploy
+          - ''
+          - '# 1. 停止所有相关进程（Java 和其 sh 父进程）'
+          - echo "停止旧应用..."
+          - pkill -f "sh -c.*java.*app.jar" 2>/dev/null
+          - pkill -f "java.*app.jar" 2>/dev/null
+          - sleep 3
+          - '# 确保彻底杀死'
+          - pkill -9 -f "java.*app.jar" 2>/dev/null
+          - echo "旧进程已清理"
+          - ''
+          - '# 2. 解压'
+          - tar -zxvf output.tar.gz
+          - ''
+          - '# 3. 重命名并启动'
+          - cd target
+          - if [ -f "ht-backend-1.0.0.jar" ]; then
+          - '    mv ht-backend-1.0.0.jar app.jar'
+          - fi
+          - ''
+          - '# 直接启动，不用 sh -c'
+          - JAVA_OPTS="-Xms512m -Xmx1g -XX:+UseG1GC"
+          - nohup java $JAVA_OPTS -jar app.jar --server.port=9999 > app.log 2>&1 &
+          - NEW_PID=$!
+          - 'echo "新应用已启动, PID: $NEW_PID"'
+        strategy:
+          retry: '3'

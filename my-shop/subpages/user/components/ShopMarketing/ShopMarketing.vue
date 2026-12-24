@@ -1,0 +1,28 @@
+<template>
+ <view class="shop-marketing">
+  <view v-if="showStrip && error" class="marketing-load-error" @click="load">店铺优惠加载失败，点击重试</view>
+  <scroll-view v-if="showStrip && activities.length" scroll-x class="marketing-strip"><text v-for="activity in activities" :key="activity.id" class="marketing-tag" @click="open=true">{{activity.title}}</text><text class="marketing-tag" @click="open=true">查看优惠 ›</text></scroll-view>
+  <u-popup v-model="open" mode="bottom" border-radius="24"><view class="marketing-sheet"><view class="marketing-title">店铺活动 <text @click="open=false">关闭</text></view><scroll-view scroll-y class="marketing-list"><view v-for="activity in activities" :key="activity.id" class="marketing-card"><view class="marketing-card-title">{{activity.title}}</view><view class="marketing-note">{{ruleText(activity)}}</view><view class="marketing-note">{{String(activity.endsAt).replace('T',' ')}} 到期</view><view class="coupon-claim-actions" :class="{'coupon-claimed':activity.category==='COUPON' && claimed[activity.id]}"><button v-if="activity.category==='COUPON' && !claimed[activity.id]" size="mini" :disabled="claiming===activity.id" @click="claim(activity)">立即领取</button><button v-else size="mini" :disabled="activity.category==='COUPON' && !usable[activity.id]" @click="use(activity)">{{activity.category==='COUPON'?(usable[activity.id]?'去使用':'已使用'):'去看看'}}</button></view><view v-if="activity.category==='COUPON' && claimed[activity.id]" class="marketing-claimed-stamp">{{usable[activity.id]?'已领取':'已使用'}}</view></view></scroll-view></view></u-popup>
+ </view>
+</template>
+<script>
+import {fromDefinition, ruleLabel} from '@/utils/marketingForm';
+import {activityUsePath, activitySharePath} from '@/utils/marketingNavigation';
+export default {
+ props:{shopUserId:[String,Number],showStrip:{type:Boolean,default:true}},
+ data(){return{activities:[],claimed:{},usable:{},open:false,error:'',sequence:0,couponRequestSequence:0,claiming:null};},
+ watch:{open(value){if(value)this.loadCoupons(this.sequence).catch(e=>{this.error=e.message||'领取状态加载失败';this.$emit('load-error',this.error);});},shopUserId:{immediate:true,handler(){this.load();}}},
+ beforeDestroy(){this.sequence++;},
+ methods:{
+  async load(){const sequence=++this.sequence;this.$emit('load-state',false);this.activities=[];this.claimed={};this.usable={};this.open=false;this.error='';this.$emit('load-error','');this.$emit('loaded',[]);if(!this.shopUserId||!uni.getStorageSync('token')){this.$emit('loaded',[]);this.$emit('load-state',true);return;}try{const result=await this.$get('/marketing/shop/'+this.shopUserId,{}, {showLoading:false,showError:false});if(!result||result.code!==200)throw new Error((result&&result.message)||'优惠加载失败');if(sequence!==this.sequence)return;this.activities=result.data||[];this.$emit('loaded',this.activities);this.$emit('load-state',true);await this.loadCoupons(sequence);}catch(e){if(sequence===this.sequence){this.error=e.message||'优惠加载失败';this.$emit('load-error',this.error);this.$emit('load-state',true);}}},
+  async loadCoupons(sequence){if(!uni.getStorageSync('token'))return;const request=++this.couponRequestSequence;const res=await this.$get('/marketing/coupons/'+this.shopUserId,{}, {showLoading:false,showError:false});if(sequence!==this.sequence||request!==this.couponRequestSequence)return;if(!res||res.code!==200)throw new Error((res&&res.message)||'领取状态加载失败');const claimed={},usable={};(res.data||[]).forEach(c=>{claimed[c.activityId]=true;if(c.status==='AVAILABLE')usable[c.activityId]=true;});this.claimed=claimed;this.usable=usable;},
+  ruleText(activity){const form=fromDefinition(activity);return form.rules.map(rule=>ruleLabel(form,rule)).join('，');},
+  use(activity){if(activity.category==='COUPON'&&this.claimed[activity.id]&&!this.usable[activity.id])return;this.open=false;uni.navigateTo({url:activity.category==='COUPON'&&!this.claimed[activity.id]?activitySharePath(activity):activityUsePath(activity)});},
+  async claim(activity){if(this.claiming)return;this.claiming=activity.id;const sequence=this.sequence;try{const result=await this.$post('/marketing/claim/'+activity.id,{}, {showError:false});if(!result||result.code!==200)throw new Error((result&&result.message)||'领取失败');if(sequence!==this.sequence)return;this.couponRequestSequence++;this.$set(this.claimed,activity.id,true);this.$set(this.usable,activity.id,true);uni.showToast({title:'领取成功'});}catch(e){if(sequence!==this.sequence)return;uni.showToast({title:e.message||'领取失败',icon:'none'});}finally{this.claiming=null;}}
+ }
+};
+</script>
+<style lang="scss" scoped>
+@import "@/subpages/marketing/couponClaim.scss";
+.marketing-strip{white-space:nowrap;padding:18rpx 0}.marketing-tag{display:inline-block;margin-right:12rpx;padding:5rpx 12rpx;background:#fff0ee;color:#f34c50;border-radius:7rpx;font-size:24rpx}.marketing-sheet{padding:30rpx;padding-bottom:calc(30rpx + env(safe-area-inset-bottom))}.marketing-title{font-size:32rpx;font-weight:600;display:flex;justify-content:space-between}.marketing-note{font-size:25rpx;color:#888;margin-top:12rpx}.marketing-list{height:720rpx;margin-top:24rpx}.marketing-card{position:relative;overflow:hidden;padding:24rpx;margin-bottom:20rpx;border:1rpx solid #ffd5d0;background:#fff7f5;border-radius:16rpx}.marketing-claimed-stamp{position:absolute;right:-10rpx;bottom:-12rpx;width:84rpx;height:84rpx;border:5rpx double #ffceca;border-radius:50%;color:#efb4af;transform:rotate(-35deg);display:flex;align-items:center;justify-content:center;font-size:20rpx;pointer-events:none;}.marketing-card-title{font-size:30rpx;font-weight:600}.marketing-load-error{color:#b94848;font-size:24rpx;padding:15rpx 0}
+</style>

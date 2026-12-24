@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.product.mapper.UserSpecTemplateMapper">
+
+    <!-- 批量插入模板规格 -->
+    <insert id="batchInsert" parameterType="java.util.List">
+        INSERT INTO user_spec_template
+        (user_id, template_name, description, spec_key,
+        spec_name, spec_value, sub_spec_name, sub_spec_value,
+        price, price1, price2, price3, price4, stock, weight, image,
+        is_default, use_count, last_used_time,
+        create_time, update_time, deleted)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (
+            #{item.userId}, #{item.templateName}, #{item.description}, #{item.specKey},
+            #{item.specName}, #{item.specValue}, #{item.subSpecName}, #{item.subSpecValue},
+            #{item.price}, #{item.price1}, #{item.price2}, #{item.price3}, #{item.price4},
+            #{item.stock}, #{item.weight}, #{item.image},
+            #{item.isDefault}, #{item.useCount}, #{item.lastUsedTime},
+            #{item.createTime}, #{item.updateTime}, #{item.deleted}
+            )
+        </foreach>
+    </insert>
+
+    <!-- 根据用户ID和模板名称删除 -->
+    <delete id="deleteByUserIdAndTemplateName">
+        DELETE FROM user_spec_template
+        WHERE user_id = #{userId}
+        <if test="templateName != null and templateName != ''">
+            AND template_name = #{templateName}
+        </if>
+    </delete>
+
+    <!-- 根据用户ID查询模板列表 -->
+    <select id="selectByUserId" resultType="com.example.ht.product.entity.UserSpecTemplate">
+        SELECT * FROM user_spec_template
+        WHERE user_id = #{userId}
+          AND deleted = 0
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 查询用户默认模板 -->
+    <select id="selectDefaultTemplate" resultType="com.example.ht.product.entity.UserSpecTemplate">
+        SELECT * FROM user_spec_template
+        WHERE user_id = #{userId}
+          AND is_default = 1
+          AND deleted = 0
+            LIMIT 1
+    </select>
+
+    <!-- 更新使用次数 -->
+    <update id="updateUseCount">
+        UPDATE user_spec_template
+        SET use_count = #{useCount},
+            update_time = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <delete id="hardDeleteByUserId">
+        DELETE FROM user_spec_template WHERE user_id = #{userId}
+    </delete>
+
+    <delete id="hardDeleteByUserIdAndTemplateName">
+        DELETE FROM user_spec_template
+        WHERE user_id = #{userId} AND template_name = #{templateName}
+    </delete>
+</mapper>

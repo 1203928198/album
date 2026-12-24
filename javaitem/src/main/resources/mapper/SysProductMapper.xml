@@ -1,0 +1,24 @@
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.SysProductMapper">
+
+    <!-- 批量插入商品：多值INSERT，比 saveBatch 逐条INSERT 快数倍 -->
+    <insert id="insertBatchSomeColumn">
+        INSERT INTO sys_product
+        (name, description, image_list, detail_list, image_doc_ids, detail_doc_ids,
+         category_list, price, price1, price2, price3, price4,
+         inventory, price_num, price1_num, price2_num, price3_num, price4_num,
+         main_image, category_id, create_user_id, status, deleted,
+         product_old_id, source_type, auto_update_config, create_time, update_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.name}, #{item.description}, #{item.imageList}, #{item.detailList},
+             #{item.imageDocIds}, #{item.detailDocIds}, #{item.categoryList},
+             #{item.price}, #{item.price1}, #{item.price2}, #{item.price3}, #{item.price4},
+             #{item.inventory}, #{item.priceNum}, #{item.price1Num}, #{item.price2Num}, #{item.price3Num}, #{item.price4Num},
+             #{item.mainImage}, #{item.categoryId}, #{item.createUserId}, #{item.status}, 0,
+             #{item.productOldId}, #{item.sourceType}, #{item.autoUpdateConfig},
+             COALESCE(#{item.createTime}, NOW()), COALESCE(#{item.updateTime}, #{item.createTime}, NOW()))
+        </foreach>
+    </insert>
+
+</mapper>

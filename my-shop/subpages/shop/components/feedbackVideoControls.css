@@ -1,0 +1,66 @@
+/* 原生视频覆盖层不能可靠嵌套 Vue 子组件；两处播放器共用控件样式，保留各自上下文和事件。 */
+.feedback-video-controls {
+  position: absolute;
+  left: auto;
+  right: 16rpx;
+  bottom: 16rpx;
+  width: 280rpx;
+  height: 88rpx;
+  padding: 0;
+  gap: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: rgba(0, 0, 0, .38);
+  border-radius: 16rpx;
+  z-index: 12;
+}
+.feedback-video-controls .feedback-video-button {
+  position: relative;
+  flex: 0 0 88rpx;
+  width: 88rpx;
+  height: 88rpx;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 24rpx;
+  line-height: 88rpx;
+  text-align: center;
+}
+.feedback-video-controls--timeline { left: 14rpx; right: 14rpx; width: auto; }
+.feedback-video-controls.decoration-video-controls { bottom: 96rpx; }
+.feedback-video-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96rpx;
+  height: 96rpx;
+  margin-left: -48rpx;
+  margin-top: -48rpx;
+  border-radius: 50%;
+  background-color: rgba(0, 0, 0, .42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+.feedback-video-triangle, .feedback-video-play {
+  width: 0;
+  height: 0;
+  margin-left: 6rpx;
+  border-top: 16rpx solid transparent;
+  border-bottom: 16rpx solid transparent;
+  border-left: 24rpx solid #fff;
+}
+.feedback-video-triangle { border-top-width: 20rpx; border-bottom-width: 20rpx; border-left-width: 30rpx; }
+.feedback-video-pause { display: flex; align-items: center; justify-content: center; }
+.feedback-video-pause-bar { width: 7rpx; height: 28rpx; margin: 0 4rpx; background-color: #fff; }
+.feedback-video-fullscreen { position: relative; width: 38rpx; height: 38rpx; pointer-events: none; }
+.feedback-video-corner { position: absolute; width: 14rpx; height: 14rpx; box-sizing: border-box; border: 0 solid #fff; pointer-events: none; }
+.feedback-video-corner--tl { left: 0; top: 0; border-left-width: 4rpx; border-top-width: 4rpx; }
+.feedback-video-corner--tr { right: 0; top: 0; border-right-width: 4rpx; border-top-width: 4rpx; }
+.feedback-video-corner--bl { left: 0; bottom: 0; border-left-width: 4rpx; border-bottom-width: 4rpx; }
+.feedback-video-corner--br { right: 0; bottom: 0; border-right-width: 4rpx; border-bottom-width: 4rpx; }

@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.OrderInfoMapper">
+
+    <!-- 根据订单号查询订单 -->
+    <select id="selectByOrderNo" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info WHERE order_no = #{orderNo} AND deleted = 0 LIMIT 1
+    </select>
+
+    <!-- 根据用户ID分页查询订单 -->
+    <select id="selectByUserIdWithPage" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info
+        WHERE user_id = #{userId}
+          AND deleted = 0
+        <choose>
+            <when test="includePickupCompleted != null and includePickupCompleted and orderStatus != null and orderStatus == 2">
+                AND (
+                    order_status = 2
+                    OR (order_status = 3 AND delivery_type = 'pickup')
+                )
+            </when>
+            <when test="orderStatus != null">
+                AND order_status = #{orderStatus}
+            </when>
+        </choose>
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 根据卖家ID分页查询订单 -->
+    <select id="selectBySellerIdWithPage" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info
+        WHERE seller_id = #{sellerId}
+          AND deleted = 0
+        <choose>
+            <when test="includePickupCompleted != null and includePickupCompleted and orderStatus != null and orderStatus == 2">
+                AND (
+                    order_status = 2
+                    OR (order_status = 3 AND delivery_type = 'pickup')
+                )
+            </when>
+            <when test="orderStatus != null">
+                AND order_status = #{orderStatus}
+            </when>
+        </choose>
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 根据用户ID和多个状态分页查询订单 -->
+    <select id="selectByUserIdWithStatusList" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info
+        WHERE user_id = #{userId}
+          AND deleted = 0
+        <if test="statusList != null and statusList.size() > 0">
+            AND order_status IN
+            <foreach collection="statusList" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 根据卖家ID和多个状态分页查询订单 -->
+    <select id="selectBySellerIdWithStatusList" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info
+        WHERE seller_id = #{sellerId}
+          AND deleted = 0
+        <if test="statusList != null and statusList.size() > 0">
+            AND order_status IN
+            <foreach collection="statusList" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
+        </if>
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 统计用户订单数量 -->
+    <select id="countByUserIdAndStatus" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM order_info
+        WHERE user_id = #{userId}
+          AND deleted = 0
+        <if test="orderStatus != null">
+            AND order_status = #{orderStatus}
+        </if>
+    </select>
+
+    <!-- 查询用户的所有订单（买家订单+卖家订单） -->
+    <select id="selectByUserIdOrSellerIdWithPage" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info
+        WHERE (user_id = #{userId} OR seller_id = #{userId})
+          AND deleted = 0
+        <if test="orderStatus != null">
+            AND order_status = #{orderStatus}
+        </if>
+        ORDER BY create_time DESC
+    </select>
+    <select id="selectByOrderNoAndUserId" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info
+        WHERE order_no = #{orderNo}
+          AND user_id = #{userId}
+          AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <!-- 查询买家有退款记录的订单（关联refund_order表） -->
+    <select id="selectByUserIdWithRefund" resultType="com.example.ht.entity.OrderInfo">
+        SELECT o.* FROM order_info o
+        WHERE o.user_id = #{userId}
+          AND o.deleted = 0
+          AND EXISTS (
+              SELECT 1 FROM refund_order r
+              WHERE r.biz_order_no = o.order_no
+                AND r.refund_status IN (1, 2)
+          )
+        ORDER BY o.create_time DESC
+    </select>
+
+    <!-- 查询卖家有退款记录的订单（关联refund_order表） -->
+    <select id="selectBySellerIdWithRefund" resultType="com.example.ht.entity.OrderInfo">
+        SELECT o.* FROM order_info o
+        WHERE o.seller_id = #{sellerId}
+          AND o.deleted = 0
+          AND EXISTS (
+              SELECT 1 FROM refund_order r
+              WHERE r.biz_order_no = o.order_no
+                AND r.refund_status IN (1, 2)
+          )
+        ORDER BY o.create_time DESC
+    </select>
+
+    <!-- 查询买家有退款记录的订单，按状态列表筛选 -->
+    <select id="selectByUserIdWithRefundAndStatusList" resultType="com.example.ht.entity.OrderInfo">
+        SELECT o.* FROM order_info o
+        WHERE o.user_id = #{userId}
+          AND o.deleted = 0
+          AND EXISTS (
+              SELECT 1 FROM refund_order r
+              WHERE r.biz_order_no = o.order_no
+                AND r.refund_status IN (1, 2)
+          )
+          AND o.order_status IN
+          <foreach collection="statusList" item="status" open="(" separator="," close=")">
+              #{status}
+          </foreach>
+        ORDER BY o.create_time DESC
+    </select>
+
+    <!-- 查询卖家有退款记录的订单，按状态列表筛选 -->
+    <select id="selectBySellerIdWithRefundAndStatusList" resultType="com.example.ht.entity.OrderInfo">
+        SELECT o.* FROM order_info o
+        WHERE o.seller_id = #{sellerId}
+          AND o.deleted = 0
+          AND EXISTS (
+              SELECT 1 FROM refund_order r
+              WHERE r.biz_order_no = o.order_no
+                AND r.refund_status IN (1, 2)
+          )
+          AND o.order_status IN
+          <foreach collection="statusList" item="status" open="(" separator="," close=")">
+              #{status}
+          </foreach>
+        ORDER BY o.create_time DESC
+    </select>
+
+    <!-- 查询买家待发货商品订单+所有权益订单（orderStatus=2 时可附带自提完成单） -->
+    <select id="selectByUserIdUnshipWithRights" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info
+        WHERE user_id = #{userId}
+          AND deleted = 0
+          AND (
+            (order_type = 1 AND order_status = #{orderStatus})
+            OR order_type not in (1, 9)
+            OR (2 = #{orderStatus} AND order_type = 9 and order_status != 0 and order_status != 4)
+            <if test="includePickupCompleted != null and includePickupCompleted and orderStatus != null and orderStatus == 2">
+            OR (order_type = 1 AND order_status = 3 AND delivery_type = 'pickup')
+            </if>
+          )
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 查询卖家待发货商品订单+所有权益订单（orderStatus=2 时可附带自提完成单） -->
+    <select id="selectBySellerIdUnshipWithRights" resultType="com.example.ht.entity.OrderInfo">
+        SELECT * FROM order_info
+        WHERE seller_id = #{sellerId}
+          AND deleted = 0
+          AND (
+            (order_type = 1 AND order_status = #{orderStatus})
+            OR order_type not in (1, 9)
+            OR (2 = #{orderStatus} AND order_type = 9 and order_status != 0 and order_status != 4)
+            <if test="includePickupCompleted != null and includePickupCompleted and orderStatus != null and orderStatus == 2">
+            OR (order_type = 1 AND order_status = 3 AND delivery_type = 'pickup')
+            </if>
+          )
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 更新微信物流token -->
+    <update id="updateWaybillToken">
+        UPDATE order_info
+        SET waybill_token = #{waybillToken},
+            delivery_id = #{deliveryId},
+            update_time = NOW()
+        WHERE order_no = #{orderNo}
+    </update>
+
+    <!-- 更新物流状态 -->
+    <update id="updateLogisticsStatus">
+        UPDATE order_info
+        SET logistics_status = #{logisticsStatus},
+            update_time = NOW()
+        WHERE order_no = #{orderNo}
+    </update>
+
+</mapper>

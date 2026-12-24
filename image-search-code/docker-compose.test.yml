@@ -1,0 +1,89 @@
+# 【重启策略变更｜2026-11-05】
+# 原来做什么：本文件两个服务均配置 restart: unless-stopped，一旦用本文件
+#   docker compose up 创建容器，Docker 启动时会把它们自动拉起。
+# 为什么要改：与主栈（docker-compose.local.yml）保持一致，统一改为
+#   "打开 Docker 不自动启动服务"，测试栈也只在显式 up 时才运行。
+# 改成什么：restart 统一改为 "no"（加引号，避免 YAML 把 no 解析成布尔 false）。
+# 预期行为：Docker 启动后不自动起容器；需手动 docker compose -f ... up -d 启动，
+#   容器异常退出也不会被自动重启。当前没有由本文件创建的运行中容器。
+# 可能的副作用：以后每次开机/重启 Docker 后都要手动起测试栈；崩溃后不再自愈。
+# ---------------------------------------------------------------------------
+name: booss-image-edge-test
+
+services:
+  vector-api:
+    build:
+      context: ./source/vector-service
+    image: local/booss-vector-api:e75565f
+    restart: "no"
+    env_file:
+      - ./.env
+    environment:
+      SERVICE_MODE: api
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      QDRANT_READ_ONLY: "true"
+      TZ: Asia/Shanghai
+      MYSQL_DSN: "mysql+pymysql://q63544:q63544@127.0.0.1/ht_db?unix_socket=%2Frun%2Fmysqld%2Fmysqld.sock&charset=utf8mb4"
+
+    ports:
+      - "${API_HOST_PORT:-18000}:8000"
+    volumes:
+      - ./data/hf-cache:/data/hf-cache
+      - ./data/models:/data/models
+      - ./certs:/run/certs:ro
+      - ./data/mysql.sock:/run/mysqld/mysqld.sock
+    init: true
+    stop_grace_period: 60s
+    mem_limit: "${API_MEMORY_LIMIT:-2560m}"
+    memswap_limit: "${API_MEMORY_LIMIT:-2560m}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 8 http://127.0.0.1:8000/health | grep -q '\"ok\":true'"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 180s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    labels:
+      com.booss.environment: "测试环境"
+      com.booss.display-name: "新节点｜搜图 Python API"
+
+  vector-worker:
+    profiles: ["worker"]
+    image: local/booss-vector-api:e75565f
+    restart: "no"
+    env_file:
+      - ./.env
+    environment:
+      SERVICE_MODE: worker
+      TZ: Asia/Shanghai
+      MYSQL_DSN: "mysql+pymysql://q63544:q63544@127.0.0.1/ht_db?unix_socket=%2Frun%2Fmysqld%2Fmysqld.sock&charset=utf8mb4"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data/hf-cache:/data/hf-cache
+      - ./data/models:/data/models
+      - ./certs:/run/certs:ro
+      - ./data/mysql.sock:/run/mysqld/mysqld.sock
+    init: true
+    stop_grace_period: 60s
+    mem_limit: "${WORKER_MEMORY_LIMIT:-2560m}"
+    memswap_limit: "${WORKER_MEMORY_LIMIT:-2560m}"
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck", "--worker-heartbeat", "/tmp/vector-worker-new-test.heartbeat", "--timeout-seconds", "180"]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 180s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    labels:
+      com.booss.environment: "测试环境"
+      com.booss.display-name: "新节点｜搜图 Worker（默认不启动）"

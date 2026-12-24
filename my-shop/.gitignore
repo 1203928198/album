@@ -1,0 +1,141 @@
+# ========================
+# 依赖包和编译输出目录
+# ========================
+# Node.js 依赖
+/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnp.*
+
+# Python 依赖和虚拟环境
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Uni-app 相关
+# 【2026-10-22 修正】合并 master 后 unpackage/dist 下的构建产物突然全部变成未跟踪（350 个文件）。
+# 原因是这一段的忽略规则本身自相矛盾：
+#   1. 合并前是 `unpackage/`（整目录忽略），后面的 `!unpackage/dist/` 等反忽略其实全是死规则，
+#      因为 Git 不会下钻到已被整体忽略的目录 —— 所以 dist 一直没露出来；
+#   2. master 为了放行 App 图标把首行改成 `unpackage/*`（只忽略直接子项），
+#      这些死规则随之复活：`!unpackage/dist/` 把 dist 重新纳入扫描，
+#      而 `unpackage/dist/*` 只能挡住 dist 的直接子项，挡不住 `dist/build/h5/xxx` 这种两层路径，
+#      于是 H5 产物整批漏网；
+#   3. 原规则还靠文件末尾 `/unpackage/dist/dev/mp-weixin/`、`/unpackage/dist/build/mp-weixin/`
+#      两条绝对路径兜底，属于"先放进来再挡住"的绕路写法，新增平台必然再漏一次。
+# 现统一为「忽略 unpackage 下所有直接子项，只放行需要入库的源资源」：
+#   · unpackage/res/   —— App 图标等源资源，必须入库（沿用 master 的白名单意图，17 个图标仍被跟踪）
+#   · unpackage/dist/  —— 构建产物，整体忽略，不再按平台逐个写 ! 规则
+# 注意首行必须是 `unpackage/*` 而不是 `unpackage/`：
+#   写成 `unpackage/` 时 Git 不再下钻，`!/unpackage/res/**` 无法生效，
+#   res 下 17 个已跟踪图标会被判定为删除。`unpackage/*` 只忽略直接子项，
+#   res 可被单独放行，dist 则整体忽略且不再下钻。
+# 注：dist 下当前没有任何已跟踪文件（git ls-files unpackage/dist 为空），
+# 这次收紧不会产生"已删除"状态，无需 git rm --cached。
+unpackage/*
+!/unpackage/res/
+!/unpackage/res/**
+/uni_modules/
+
+# ========================
+# 构建和发布目录
+# ========================
+bin-debug/
+bin-release/
+/[Bb]uild/
+[Bb]uildArtifacts/
+[Oo]bj/
+[Bb]in/
+/[Dd]ist/
+[Oo]ut/
+*.msi
+*.msm
+*.msp
+
+# ========================
+# 运行时文件和日志
+# ========================
+*.log
+logs/
+*.pid
+*.seed
+*.pid.lock
+*.tgz
+.npm
+.eslintcache
+.stylelintcache
+.rpt2_cache/
+.rts2_cache_cjs/
+.rts2_cache_es/
+.rts2_cache_umd/
+
+# ========================
+# 操作系统和IDE文件
+# ========================
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ========================
+# 配置文件（根据需要取消注释）
+# ========================
+# jsconfig.json
+# tsconfig.tsbuildinfo
+
+# ========================
+# 其他
+# ========================
+.settings/
+*.swf
+*.air
+*.ipa
+*.apk
+
+# 依赖锁文件（应该提交，但根据项目需求可选）
+package-lock.json
+# yarn.lock
+
+# 【2026-10-22 修正】此处原有两条冗余规则：
+#   /unpackage/dist/dev/mp-weixin/
+#   /unpackage/dist/build/mp-weixin/
+# 它们是为补救上面那段忽略规则漏掉的平台目录而加的；现在 dist 已被 `unpackage/*`
+# 整体忽略（且不再下钻），任何平台目录（含未来新增的 app/、h5 等）都被覆盖，
+# 继续留着只会让人误以为这两个平台目录有特殊规则，故删除，避免规则重复维护。
+
+/javaitem
+/admin-panel
+.reasonix/
+
+
+# 本地验证产物（不入库）
+/docs/he/
+
+# Local AI tool data - do not commit.deepcode/
+.deepcode/
+
+.hbuilderx/

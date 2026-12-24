@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.payment.mapper.PaymentCallbackMapper">
+
+    <!-- 失败回调查询（动态退避：min/max 可配置） -->
+    <select id="selectFailedCallbacksDynamic" resultType="com.example.ht.payment.entity.PaymentCallback">
+        SELECT *
+        FROM payment_callback
+        WHERE process_result = 2
+          AND (dead IS NULL OR dead = 0)
+          AND (
+            last_retry_time IS NULL
+            OR TIMESTAMPDIFF(MINUTE, last_retry_time, NOW())
+               &gt;= LEAST(COALESCE(retry_count,0) + #{minBackoff}, #{maxBackoff})
+          )
+        ORDER BY COALESCE(last_retry_time, create_time) ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 指数退避查询：min/max 约束下，等待时间约等于 min(2^(retry_count-1)*minBackoff, maxBackoff) -->
+    <select id="selectFailedCallbacksDynamicExp" resultType="com.example.ht.payment.entity.PaymentCallback">
+        SELECT *
+        FROM payment_callback
+        WHERE process_result = 2
+          AND (dead IS NULL OR dead = 0)
+          AND (
+            last_retry_time IS NULL
+            OR TIMESTAMPDIFF(MINUTE, last_retry_time, NOW())
+               &gt;= LEAST(POWER(2, GREATEST(COALESCE(retry_count,0) - 1, 0)) * #{minBackoff}, #{maxBackoff})
+          )
+        ORDER BY COALESCE(last_retry_time, create_time) ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 查询死信回调记录（dead=1） -->
+    <select id="selectDeadCallbacks" resultType="com.example.ht.payment.entity.PaymentCallback">
+        SELECT *
+        FROM payment_callback
+        WHERE dead = 1
+        ORDER BY COALESCE(last_retry_time, create_time) DESC
+        LIMIT #{limit}
+    </select>
+
+
+
+    <!-- 管理端分页查询回调记录 -->
+    <select id="pageAdmin" resultType="com.example.ht.payment.entity.PaymentCallback">
+        SELECT *
+        FROM payment_callback
+        <where>
+            <if test="channel != null and channel != ''">
+                AND channel = #{channel}
+            </if>
+            <if test="callbackType != null and callbackType != ''">
+                AND callback_type = #{callbackType}
+            </if>
+            <if test="processResult != null">
+                AND process_result = #{processResult}
+            </if>
+            <if test="dead != null">
+                AND dead = #{dead}
+            </if>
+            <if test="startTime != null and startTime != ''">
+                AND create_time &gt;= #{startTime}
+            </if>
+            <if test="endTime != null and endTime != ''">
+                AND create_time &lt;= #{endTime}
+            </if>
+        </where>
+        ORDER BY id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <!-- 管理端分页总数 -->
+    <select id="countAdmin" resultType="long">
+        SELECT COUNT(1)
+        FROM payment_callback
+        <where>
+            <if test="channel != null and channel != ''">
+                AND channel = #{channel}
+            </if>
+            <if test="callbackType != null and callbackType != ''">
+                AND callback_type = #{callbackType}
+            </if>
+            <if test="processResult != null">
+                AND process_result = #{processResult}
+            </if>
+            <if test="dead != null">
+                AND dead = #{dead}
+            </if>
+            <if test="startTime != null and startTime != ''">
+                AND create_time &gt;= #{startTime}
+            </if>
+            <if test="endTime != null and endTime != ''">
+                AND create_time &lt;= #{endTime}
+            </if>
+        </where>
+    </select>
+
+
+</mapper>
+

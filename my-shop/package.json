@@ -1,0 +1,82 @@
+{
+  "name": "my-shop",
+  "version": "1.0.0",
+  "description": "HT商城 uni-app 小程序项目",
+  "main": "main.js",
+  "scripts": {
+    "dev:mp-weixin": "cross-env NODE_ENV=development VUE_APP_SHOP_ENV=development UNI_PLATFORM=mp-weixin UNI_INPUT_DIR=./ UNI_CLI_CONTEXT=./ UNI_OUTPUT_DIR=./unpackage/dist/dev/mp-weixin vue-cli-service uni-build --watch",
+    "test:mp-weixin": "cross-env NODE_ENV=production VUE_APP_SHOP_ENV=test UNI_PLATFORM=mp-weixin UNI_INPUT_DIR=./ UNI_CLI_CONTEXT=./ UNI_OUTPUT_DIR=./unpackage/dist/dev/mp-weixin vue-cli-service uni-build --watch",
+    "build:mp-weixin": "cross-env NODE_ENV=production UNI_PLATFORM=mp-weixin UNI_INPUT_DIR=./ UNI_CLI_CONTEXT=./ UNI_OUTPUT_DIR=./unpackage/dist/build/mp-weixin vue-cli-service uni-build && node scripts/check-mp-weixin-size.js unpackage/dist/build/mp-weixin",
+    "build:mp-weixin:local": "cross-env NODE_ENV=production VUE_APP_SHOP_ENV=development UNI_PLATFORM=mp-weixin UNI_INPUT_DIR=./ UNI_CLI_CONTEXT=./ UNI_OUTPUT_DIR=./unpackage/dist/build/mp-weixin-local vue-cli-service uni-build && node scripts/check-mp-weixin-size.js unpackage/dist/build/mp-weixin-local",
+    "build:mp-weixin:test": "cross-env NODE_ENV=production VUE_APP_SHOP_ENV=test UNI_PLATFORM=mp-weixin UNI_INPUT_DIR=./ UNI_CLI_CONTEXT=./ UNI_OUTPUT_DIR=./unpackage/dist/build/mp-weixin-test vue-cli-service uni-build && npm run check:mp-weixin:syntax && npm run check:mp-weixin:size",
+    "check:mp-weixin:size": "node scripts/check-mp-weixin-size.js unpackage/dist/build/mp-weixin-test",
+    "check:mp-weixin:syntax": "node scripts/check-mp-weixin-syntax.js unpackage/dist/build/mp-weixin-test",
+    "build:h5": "cross-env NODE_ENV=production UNI_PLATFORM=h5 UNI_INPUT_DIR=./ UNI_CLI_CONTEXT=./ UNI_OUTPUT_DIR=./unpackage/dist/build/h5 vue-cli-service uni-build && node scripts/inject-uni-css.js unpackage/dist/build/h5",
+    "build:h5:test": "cross-env NODE_ENV=production VUE_APP_SHOP_ENV=test UNI_PLATFORM=h5 UNI_INPUT_DIR=./ UNI_CLI_CONTEXT=./ UNI_OUTPUT_DIR=./unpackage/dist/build/h5-test vue-cli-service uni-build && node scripts/inject-uni-css.js unpackage/dist/build/h5-test"
+  },
+  "uni-app": {
+    "scripts": {
+      "mp-weixin-development": {
+        "title": "微信小程序—development",
+        "env": {
+          "UNI_PLATFORM": "mp-weixin",
+          "VUE_APP_SHOP_ENV": "development"
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "@dcloudio/uni-ui": "^1.5.12",
+    "@dcloudio/webpack-uni-pages-loader": "^2.0.2-5000720260410001",
+    "crypto-js": "^4.2.0",
+    "dayjs": "^1.11.21",
+    "qrcode": "^1.5.4",
+    "regenerator-runtime": "^0.14.1",
+    "sockjs-client": "^1.6.1",
+    "stompjs": "^2.3.3",
+    "uview-ui": "^2.0.38",
+    "vuex": "^3.6.2",
+    "weapp-qrcode": "^1.0.0"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "^3.4.8",
+    "@dcloudio/uni-cli-i18n": "^2.0.2-5000620260331001",
+    "@dcloudio/uni-cli-shared": "^2.0.2-5000620260331001",
+    "@dcloudio/uni-h5": "^2.0.2-5000620260331001",
+    "@dcloudio/uni-i18n": "^2.0.2-5000720260410001",
+    "@dcloudio/uni-migration": "^2.0.2-5020420260813001",
+    "@dcloudio/uni-mp-weixin": "^2.0.2-5000620260331001",
+    "@dcloudio/uni-template-compiler": "^2.0.2-5000720260410001",
+    "@dcloudio/vue-cli-plugin-uni": "^2.0.2-5000620260331001",
+    "@dcloudio/webpack-uni-mp-loader": "^2.0.2-5000620260331001",
+    "@vue/cli-plugin-babel": "~5.0.8",
+    "@vue/cli-service": "~5.0.8",
+    "acorn": "^8.15.0",
+    "autoprefixer": "^9.8.8",
+    "babel-plugin-import": "^1.13.8",
+    "copy-webpack-plugin": "^11.0.0",
+    "cross-env": "^7.0.3",
+    "cssnano": "^4.1.11",
+    "postcss": "^7.0.39",
+    "postcss-comment": "^2.0.0",
+    "sass": "^1.49.11",
+    "sass-loader": "^10.2.1",
+    "vue-template-compiler": "^2.7.16",
+    "webpack": "5.99.9"
+  },
+  "keywords": [
+    "uni-app",
+    "uniapp",
+    "小程序",
+    "商城"
+  ],
+  "author": "HT",
+  "license": "MIT",
+  "allowScripts": {
+    "core-js@3.50.0": true,
+    "@parcel/watcher@2.6.0": true,
+    "bufferutil@4.1.0": true,
+    "es5-ext@0.10.64": true,
+    "utf-8-validate@5.0.10": true
+  }
+}

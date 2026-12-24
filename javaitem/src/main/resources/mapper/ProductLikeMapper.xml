@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.product.mapper.ProductLikeMapper">
+
+    <!-- 检查用户是否已点赞商品 -->
+    <select id="checkUserLikedProduct" resultType="int">
+        SELECT COUNT(1) 
+        FROM product_like 
+        WHERE user_id = #{userId} AND product_id = #{productId}
+    </select>
+
+    <!-- 删除用户对商品的点赞 -->
+    <delete id="deleteByUserIdAndProductId">
+        DELETE FROM product_like 
+        WHERE user_id = #{userId} AND product_id = #{productId}
+    </delete>
+
+</mapper>
+
+
+
+

@@ -1,0 +1,19 @@
+{
+  "name": "auto-share",
+  "id": "auto-share",
+  "version": "1.0.0",
+  "description": "Android 无障碍自动分享到微信朋友圈原生插件",
+  "_dp_type": "nativeplugin",
+  "_dp_nativeplugin": {
+    "android": {
+      "integrateType": "aar",
+      "plugins": [
+        {
+          "type": "module",
+          "name": "AutoShareModule",
+          "class": "com.vvweiyun.album.autoshare.AutoShareModule"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.FeeRateConfigMapper">
+
+    <select id="selectByMerchantType" resultType="com.example.ht.entity.FeeRateConfig">
+        SELECT * FROM fee_rate_config
+        WHERE merchant_type = #{merchantType}
+          AND status = 1
+        ORDER BY fee_type, cycle_type
+    </select>
+
+    <select id="selectOneFeeRate" resultType="com.example.ht.entity.FeeRateConfig">
+        SELECT * FROM fee_rate_config
+        WHERE merchant_type = #{merchantType}
+          AND fee_type = #{feeType}
+          AND cycle_type = #{cycleType}
+          AND status = 1
+        LIMIT 1
+    </select>
+
+</mapper>

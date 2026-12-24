@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.mapper.AdminShopPopularityMapper">
+
+    <sql id="popularityColumns">
+        s.user_id AS userId,
+        u.username AS username,
+        u.nickname AS nickname,
+        s.id AS shopId,
+        s.shop_name AS shopName,
+        s.shop_logo AS shopLogo,
+        s.base_visit_count AS baseVisitCount,
+        #{globalBaseVisitCount} AS globalBaseVisitCount,
+        COALESCE(ss.popularity_base,
+            CASE
+                WHEN s.base_visit_count IS NULL THEN #{globalBaseVisitCount}
+                ELSE GREATEST(s.base_visit_count, 0)
+            END
+        ) AS effectiveBaseVisitCount,
+        COALESCE(ss.popularity, 0) AS realVisitCount,
+        COALESCE(ss.popularity, 0) + COALESCE(ss.popularity_base,
+            CASE
+                WHEN s.base_visit_count IS NULL THEN #{globalBaseVisitCount}
+                ELSE GREATEST(s.base_visit_count, 0)
+            END
+        ) AS currentPopularity,
+        CASE WHEN s.base_visit_count IS NULL THEN TRUE ELSE FALSE END AS followsGlobalBase
+    </sql>
+
+    <sql id="popularityFrom">
+        FROM shop_info s
+        INNER JOIN sys_user u
+            ON u.id = s.user_id
+           AND u.deleted = 0
+        LEFT JOIN shop_stat ss ON ss.shop_id = s.id
+    </sql>
+
+    <sql id="popularityFilter">
+        WHERE 1 = 1
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (
+                s.shop_name LIKE CONCAT('%', #{query.keyword}, '%')
+                OR u.nickname LIKE CONCAT('%', #{query.keyword}, '%')
+                OR u.username LIKE CONCAT('%', #{query.keyword}, '%')
+                OR CAST(s.user_id AS CHAR) = #{query.keyword}
+            )
+        </if>
+        <if test="query.baseSource == 'custom'">
+            AND s.base_visit_count IS NOT NULL
+        </if>
+        <if test="query.baseSource == 'global'">
+            AND s.base_visit_count IS NULL
+        </if>
+        <if test="query.minPopularity != null">
+            AND (
+                COALESCE(ss.popularity, 0) + COALESCE(ss.popularity_base,
+                    CASE
+                        WHEN s.base_visit_count IS NULL THEN #{globalBaseVisitCount}
+                        ELSE GREATEST(s.base_visit_count, 0)
+                    END
+                )
+            ) &gt;= #{query.minPopularity}
+        </if>
+        <if test="query.maxPopularity != null">
+            AND (
+                COALESCE(ss.popularity, 0) + COALESCE(ss.popularity_base,
+                    CASE
+                        WHEN s.base_visit_count IS NULL THEN #{globalBaseVisitCount}
+                        ELSE GREATEST(s.base_visit_count, 0)
+                    END
+                )
+            ) &lt;= #{query.maxPopularity}
+        </if>
+        <if test="query.minRealVisitCount != null">
+            AND COALESCE(ss.popularity, 0) &gt;= #{query.minRealVisitCount}
+        </if>
+        <if test="query.maxRealVisitCount != null">
+            AND COALESCE(ss.popularity, 0) &lt;= #{query.maxRealVisitCount}
+        </if>
+    </sql>
+
+    <select id="selectPage" resultType="com.example.ht.dto.ShopPopularityDTO">
+        SELECT
+        <include refid="popularityColumns"/>
+        <include refid="popularityFrom"/>
+        <include refid="popularityFilter"/>
+        ORDER BY
+        <choose>
+            <when test="query.sortField == 'realVisitCount'">
+                realVisitCount
+            </when>
+            <when test="query.sortField == 'effectiveBaseVisitCount'">
+                effectiveBaseVisitCount
+            </when>
+            <when test="query.sortField == 'userId'">
+                s.user_id
+            </when>
+            <otherwise>
+                currentPopularity
+            </otherwise>
+        </choose>
+        <choose>
+            <when test="query.sortDirection == 'asc'">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>
+        , s.id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="selectStatistics" resultType="com.example.ht.dto.ShopPopularityStatisticsDTO">
+        SELECT
+            COUNT(*) AS merchantCount,
+            COALESCE(SUM(CASE WHEN s.base_visit_count IS NOT NULL THEN 1 ELSE 0 END), 0)
+                AS customBaseMerchantCount,
+            COALESCE(SUM(CASE WHEN s.base_visit_count IS NULL THEN 1 ELSE 0 END), 0)
+                AS globalBaseMerchantCount,
+            COALESCE(SUM(CASE
+                WHEN s.base_visit_count IS NULL THEN 0
+                ELSE GREATEST(s.base_visit_count, 0)
+            END), 0) AS configuredBaseTotal,
+            COALESCE(SUM(CASE
+                WHEN s.base_visit_count IS NULL THEN #{globalBaseVisitCount}
+                ELSE GREATEST(s.base_visit_count, 0)
+            END), 0) AS effectiveBaseTotal,
+            COALESCE(SUM(COALESCE(ss.popularity, 0)), 0) AS realVisitTotal,
+            COALESCE(SUM(
+                COALESCE(ss.popularity, 0) + COALESCE(ss.popularity_base,
+                    CASE
+                        WHEN s.base_visit_count IS NULL THEN #{globalBaseVisitCount}
+                        ELSE GREATEST(s.base_visit_count, 0)
+                    END
+                )
+            ), 0) AS currentPopularityTotal
+        <include refid="popularityFrom"/>
+        <include refid="popularityFilter"/>
+    </select>
+
+    <select id="selectByUserId" resultType="com.example.ht.dto.ShopPopularityDTO">
+        SELECT
+        <include refid="popularityColumns"/>
+        <include refid="popularityFrom"/>
+        WHERE s.user_id = #{userId}
+        ORDER BY s.id ASC
+        LIMIT 1
+    </select>
+
+    <select id="selectByUserIds" resultType="com.example.ht.dto.ShopPopularityDTO">
+        SELECT
+            s.user_id AS userId,
+            u.username AS username,
+            u.nickname AS nickname,
+            s.id AS shopId,
+            s.shop_name AS shopName,
+            s.shop_logo AS shopLogo,
+            s.base_visit_count AS baseVisitCount,
+            #{globalBaseVisitCount} AS globalBaseVisitCount,
+            COALESCE(ss.popularity_base,
+                CASE
+                    WHEN s.base_visit_count IS NULL THEN #{globalBaseVisitCount}
+                    ELSE GREATEST(s.base_visit_count, 0)
+                END
+            ) AS effectiveBaseVisitCount,
+            COALESCE(ss.popularity, 0) AS realVisitCount,
+            COALESCE(ss.popularity, 0) + COALESCE(ss.popularity_base,
+                CASE
+                    WHEN s.base_visit_count IS NULL THEN #{globalBaseVisitCount}
+                    ELSE GREATEST(s.base_visit_count, 0)
+                END
+            ) AS currentPopularity,
+            CASE WHEN s.base_visit_count IS NULL THEN TRUE ELSE FALSE END AS followsGlobalBase
+        FROM shop_info s
+        INNER JOIN sys_user u
+            ON u.id = s.user_id
+           AND u.deleted = 0
+        LEFT JOIN shop_stat ss ON ss.shop_id = s.id
+        WHERE s.user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+        ORDER BY s.id ASC
+    </select>
+
+</mapper>

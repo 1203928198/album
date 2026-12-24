@@ -1,0 +1,35 @@
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.product.mapper.ProductDocIndexMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO sys_product_doc_index
+        (product_id, doc_id, role, sort_num, product_status, create_time, update_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.productId}, #{item.docId}, #{item.role}, #{item.sortNum}, #{item.productStatus}, NOW(), NOW())
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            product_status = VALUES(product_status),
+            update_time = NOW()
+    </insert>
+
+    <!-- 批量更新商品状态 -->
+    <update id="batchUpdateStatusByProductIds">
+        UPDATE sys_product_doc_index
+        SET product_status = #{status}, update_time = #{updateTime}
+        WHERE product_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <!-- 计算商品存在总数 -->
+    <select id="countDistinctByProductIds" resultType="integer">
+        SELECT COUNT(DISTINCT product_id) 
+        FROM sys_product_doc_index 
+        WHERE product_id IN 
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+</mapper>

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <script>
+    var coverSupport = 'CSS' in window && typeof CSS.supports === 'function' && (CSS.supports('top: env(a)') ||
+      CSS.supports('top: constant(a)'))
+    document.write(
+      '<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0' +
+      (coverSupport ? ', viewport-fit=cover' : '') + '" />')
+  </script>
+  <title></title>
+  <script>
+    /**
+     * 外链 Web 店铺：标题闪烁修复（需求 2026-10「访问店铺链接，页面标题、关键字来回闪烁」）。
+     *
+     * 问题链路（已实测定位）：
+     *   1) pages.json 里 subpages/user/user 的 navigationBarTitleText = 「我的商铺」；
+     *   2) uni-h5 在**页面组件 created 阶段**（早于本项目的任何 JS）执行
+     *      `document.title = navigationBar.titleText`，标签页先出现「我的商铺」；
+     *   3) 店铺数据返回后，subpages/user/user.vue 的 applyH5LinkMeta() 才把标题改成
+     *      店铺配置的链接标题（如「平台设置12」）→ 用户看到「我的商铺 → 平台设置12」。
+     *
+     * 为什么必须放在 index.html：步骤 2 发生在本项目的 JS 运行之前，页面里任何代码都拦不住，
+     * 只有内联在 <head> 里、先于 uni 运行时加载的这段脚本才能抢跑。
+     *
+     * 这里不做"猜标题"：实时读取 localStorage 里该后缀上次缓存的店铺数据
+     * （user.vue 用 uni.setStorageSync 写入的 shop_home_data_public_<后缀>），
+     * 命中就用它的链接标题/店铺名；没缓存（首次访问）则用空标题占位，
+     * 由 user.vue 在数据返回后写入正式标题。
+     * 只处理「店铺短链 / 带 shopLink 参数」两种入口，其它页面行为完全不变。
+     * 仅 H5：本文件只用于 H5 构建，小程序 / APP 不受影响。
+     */
+    (function () {
+      try {
+        var RESERVED = /^(api|static|assets|pages|subpages|uni_modules)$/i;
+        var path = String(location.pathname || '').replace(/^\/+|\/+$/g, '');
+        // 与 utils/h5ShopEntry.js 的 getH5ShortLinkFromPath 同口径：首段即相册后缀
+        var isShortLink = !!path
+          && path.indexOf('/') < 0
+          && path.indexOf('.') < 0
+          && !RESERVED.test(path)
+          && /^[A-Za-z0-9_-]{3,64}$/.test(path);
+        // 带 shopLink 参数（含 hash 路由形式）的进店地址
+        var shopLinkMatch = String(location.href || '').match(/[?&#]shopLink=([^&#]+)/);
+        if (!isShortLink && !shopLinkMatch) return;
+
+        var shopLink = isShortLink ? path : decodeURIComponent(shopLinkMatch[1] || '');
+        if (!shopLink) return;
+        // 2026-10-29 修正（死代码 + 拆包层级）：
+        //   原来这里还写了 window.__H5_SHOP_ENTRY_LOCK__，并优先读
+        //   sessionStorage['__shop_home_boot_<后缀>']。但整个项目里既没有读取前者的地方，
+        //   也没有写入后者的地方（注释说的"user.vue 读到后不再重复写"并不成立），
+        //   而且真正那份缓存是两层包裹：uni.setStorageSync 在 H5 上写的是
+        //   localStorage[key] = {"type":"object","data":…}，user.vue 存的又是
+        //   {data:店铺数据,ts} —— 原来只拆了一层，取到的永远是 {data,ts} 这层壳，
+        //   于是 cached.linkTitle / cached.shopName 恒为 undefined，
+        //   "有缓存就直接落店铺标题"这条一直没生效（只是退化成空标题占位）。
+        //   现在只读 user.vue 实际写入的那个键，并循环拆包到看见 linkTitle/shopName 为止，
+        //   新旧两种缓存结构都能命中；拆不出来按"没有缓存"处理。
+        var cached = null;
+        try {
+          var raw = window.localStorage.getItem('shop_home_data_public_' + shopLink);
+          var parsed = raw ? JSON.parse(raw) : null;
+          for (var depth = 0; depth < 4 && parsed && typeof parsed === 'object'; depth++) {
+            if (parsed.linkTitle !== undefined || parsed.shopName !== undefined) break;
+            if (parsed.data === undefined || parsed.data === null) { parsed = null; break; }
+            parsed = parsed.data;
+          }
+          cached = parsed;
+        } catch (e) { /* 缓存不可用时按无缓存处理 */ }
+
+        var pick = function (values) {
+          for (var i = 0; i < values.length; i++) {
+            var v = values[i];
+            if (v === null || v === undefined) continue;
+            var s = String(v).trim();
+            if (s) return s;
+          }
+          return '';
+        };
+        var bootTitle = cached
+          ? pick([cached.linkTitle, cached.shopName])
+          : '';
+        // 有缓存 → 直接落配置标题；无缓存 → 先置空，避免用户看到一闪而过的页面名
+        // 「店铺」（pages.json 的 navigationBarTitleText），空标题由 user.vue 数据返回后立即补上。
+        document.title = bootTitle || '';
+      } catch (e) { /* 任何异常都不能影响页面加载 */ }
+    })();
+  </script>
+  <!--preload-links-->
+  <!--app-context-->
+  <style>
+    html, body { background-color: #f0f0f0; margin: 0; padding: 0; width: 100%; }
+    /* 2026-11-02：与参考站 www.szwego.com 对齐 —— 手机/平板铺满视口，不再写死 414px
+       （电脑端 ≥1024px 的 670px 白列由 App.vue 的媒体查询与 onLaunch 注入样式接管）。
+       注意：本文件当前不进入 uni-cli 的 H5 构建产物（产物 index.html 由插件生成，见 App.vue 注释），
+       这里只是保证 HBuilderX 等走模板构建的路径也不会再退回 414px 窄柱。 */
+    #app { width: 100%; max-width: 100%; margin: 0 auto; background: #fff; min-height: 100vh; position: relative; box-shadow: 0 0 12px rgba(0,0,0,0.08); overflow-x: hidden; }
+  </style>
+</head>
+
+<body>
+  <div id="app"><!--app-html--></div>
+  <script type="module" src="/main.js"></script>
+</body>
+
+</html>

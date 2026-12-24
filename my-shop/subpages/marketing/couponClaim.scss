@@ -1,0 +1,13 @@
+.coupon-claim-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 20rpx;
+  margin-top: 15rpx;
+}
+.coupon-claim-actions button {
+  margin: 0;
+  color: #ff4b45;
+  border: 1rpx solid #ffb2a9;
+  background: #fff;
+}

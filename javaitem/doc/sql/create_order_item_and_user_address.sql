@@ -1,0 +1,32 @@
+-- 建表：用户地址
+CREATE TABLE IF NOT EXISTS sys_user_address (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  name VARCHAR(64) NOT NULL,
+  phone VARCHAR(32) NOT NULL,
+  province VARCHAR(64) DEFAULT NULL,
+  city VARCHAR(64) DEFAULT NULL,
+  area VARCHAR(64) DEFAULT NULL,
+  address VARCHAR(255) NOT NULL,
+  is_default TINYINT DEFAULT 0,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted TINYINT DEFAULT 0,
+  KEY idx_user (user_id),
+  KEY idx_is_default (user_id, is_default)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 建表：订单项
+CREATE TABLE IF NOT EXISTS order_item (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  order_no VARCHAR(64) NOT NULL,
+  product_id BIGINT NOT NULL,
+  product_name VARCHAR(255) NOT NULL,
+  product_image VARCHAR(512) DEFAULT NULL,
+  product_spec VARCHAR(255) DEFAULT NULL,
+  quantity INT NOT NULL,
+  unit_price DECIMAL(10,2) NOT NULL,
+  total_amount DECIMAL(12,2) NOT NULL,
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_order_no (order_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.user.mapper.UserAlbumMapper">
+
+    <!-- 查询用户相册照片（按photo_type DESC、sort_order ASC排序，封面照片优先） -->
+    <select id="selectByUserId" resultType="com.example.ht.user.entity.UserAlbum">
+        SELECT
+            id, user_id, photo_url, photo_type, sort_order,
+            create_time, update_time, deleted
+        FROM user_album
+        WHERE user_id = #{userId}
+          AND (deleted = 0 OR deleted IS NULL)
+        ORDER BY photo_type DESC, sort_order ASC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ht.user.mapper.ShippingAreaMapper">
+
+    <select id="selectByTemplateId" resultType="com.example.ht.user.entity.ShippingArea">
+        SELECT * FROM shipping_area
+        WHERE template_id = #{templateId}
+          AND deleted = 0
+        ORDER BY sort_order ASC, create_time ASC
+    </select>
+
+    <update id="deleteByTemplateId">
+        UPDATE shipping_area
+        SET deleted = 1, update_time = NOW()
+        WHERE template_id = #{templateId}
+          AND deleted = 0
+    </update>
+
+</mapper>
