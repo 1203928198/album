@@ -11,8 +11,6 @@
 /tmp_javac_out/
 /tmp/
 **/.git_backup/
-/uploads/
-/apk证书/
 .es_sync_progress.txt
 /es_sync_progress.txt
 .env
